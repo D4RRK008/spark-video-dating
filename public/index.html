@@ -183,6 +183,7 @@
       <div class="rules">
         <strong>Staying safe</strong>
         <ul>
+          <li>Everyone verifies a government ID before their first video date, so you know who you're meeting is an adult.</li>
           <li>Your camera starts hidden with every new person. Only show it when you're comfortable.</li>
           <li>Don't share your full name, address, workplace or money details.</li>
           <li>Anyone asking for money, gift cards or to move to another app quickly is likely a scam. Only ever tip with QuickFlirt tokens.</li>
@@ -205,6 +206,7 @@
     <div class="card narrow">
       <div class="row between"><h2>Account</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
       <div class="kv"><span class="muted">Email</span><span id="acct-email"></span></div>
+      <div class="kv"><span class="muted">ID check</span><span id="acct-id"></span></div>
       <div class="kv"><span class="muted">Age check</span><span id="acct-age"></span></div>
       <div class="kv"><span class="muted">Status</span><span id="acct-status"></span></div>
       <button id="logout" class="ghost" type="button">Log out</button>
@@ -231,6 +233,36 @@
       <button id="take-selfie" class="primary">Take selfie</button>
       <button id="age-back" class="ghost">Back to menu</button>
       <p class="muted small">Your selfie is checked by QuickFlirt's own server and is not kept, unless a moderator needs to look at it. In that case it's deleted once they decide.</p>
+    </div>
+  </section>
+
+  <!-- 2c. ID verification -->
+  <section id="idcheck" class="screen">
+    <div class="card narrow">
+      <div class="row between"><h2>Verify your ID</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <div id="id-form" class="stack">
+        <p class="muted small">Everyone on QuickFlirt verifies their ID once. You'll need a government photo ID: a passport, driver's license or national ID card. A moderator checks it, usually within 24 hours.</p>
+        <p id="id-note" class="menu-msg hidden"></p>
+        <h3>1. Photo of your ID</h3>
+        <p class="muted small">Lay it flat in good light, with the whole ID in the frame and the text readable.</p>
+        <label class="file-btn"><input type="file" id="id-file" accept="image/*" capture="environment" hidden /><span id="id-file-label">📷 Take or choose a photo</span></label>
+        <img id="id-preview" class="id-preview hidden" alt="Your ID photo" />
+        <h3>2. Selfie</h3>
+        <div class="selfie-wrap">
+          <video id="id-selfie-video" autoplay playsinline muted></video>
+          <div class="face-guide"></div>
+          <img id="id-selfie-preview" class="selfie-shot hidden" alt="Your selfie" />
+          <div id="id-countdown" class="countdown hidden"></div>
+        </div>
+        <button id="id-take-selfie" class="ghost" type="button">Take selfie</button>
+        <p id="id-msg" class="age-msg"></p>
+        <button id="id-submit" class="primary" type="button" disabled>Submit for review</button>
+      </div>
+      <div id="id-status" class="stack hidden">
+        <p id="id-status-text" class="age-msg"></p>
+        <button id="id-refresh" class="ghost" type="button">Check again</button>
+      </div>
+      <p class="muted small">Your photos are encrypted, seen only by QuickFlirt moderators, and deleted as soon as your ID is reviewed. We keep only the result and your verified date of birth.</p>
     </div>
   </section>
 

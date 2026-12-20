@@ -57,6 +57,22 @@ don't allow sexually explicit services). `payments.js` explains where it plugs i
 **Not built yet: cashing out.** Tokens people receive add to their balance and can be spent on tips, but can't be
 withdrawn as money. Paying people out needs ID verification of every earner, tax forms and a payout provider.
 
+## ID verification
+Before their first video date, everyone verifies a government photo ID (passport, driver's license or national ID):
+they upload a photo of the ID and take a live selfie, and a moderator approves it.
+
+- **Moderation page:** `/admin.html` (unlock with `ADMIN_KEY`). It shows both photos, the date of birth they gave,
+  and rough AI hints (does the selfie face match the ID face, age guess). Decisions: **Approve** (enter the date of
+  birth printed on the ID; it replaces the one they typed), **Ask to retry** (with a note), **Reject**, or
+  **Under 18 → ban**.
+- **Privacy:** photos are encrypted (AES-256-GCM, key `ID_ENCRYPTION_KEY`) and deleted as soon as a moderator decides.
+  Only the result, the ID type and the verified date of birth are kept.
+- **Exempt accounts:** emails listed in `ID_CHECK_EXEMPT_EMAILS` (comma-separated) skip both the ID check and the AI
+  age check. Set it in the Render dashboard; don't put emails in this repository.
+- A verified ID also counts as passing the AI age check, so people only do one check. `ID_CHECK=off` turns it off.
+- This is manual review. For large volumes or legal compliance, an ID-verification service (Persona, Veriff, Yoti,
+  Onfido) can replace the upload step; it would set the same `id_check = 'verified'` result.
+
 ## AI face age check
 Before their first video date, each person takes a live selfie. QuickFlirt's own server estimates their age from it
 (the open-source [Human](https://github.com/vladmandic/human) library on TensorFlow.js; no third party sees the photo).

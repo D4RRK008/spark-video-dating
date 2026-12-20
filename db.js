@@ -74,6 +74,11 @@ if (!userColumns.has('age_check')) {
   db.exec(`ALTER TABLE users ADD COLUMN age_check TEXT NOT NULL DEFAULT 'none'`);
   db.exec(`ALTER TABLE users ADD COLUMN age_checked_at TEXT`);
 }
+if (!userColumns.has('id_check')) {
+  // none | pending | verified | rejected
+  db.exec(`ALTER TABLE users ADD COLUMN id_check TEXT NOT NULL DEFAULT 'none'`);
+  db.exec(`ALTER TABLE users ADD COLUMN id_verified_at TEXT`);
+}
 if (!userColumns.has('tokens')) {
   db.exec(`ALTER TABLE users ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0 CHECK (tokens >= 0)`);
 }
@@ -104,6 +109,20 @@ db.exec(`
     created_at   TEXT NOT NULL DEFAULT (datetime('now')),
     paid_at      TEXT
   );
+  -- ID verification submissions. The photos themselves are stored encrypted on disk and deleted after review.
+  CREATE TABLE IF NOT EXISTS id_checks (
+    id            INTEGER PRIMARY KEY,
+    user_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    status        TEXT NOT NULL DEFAULT 'pending',   -- pending | approved | rejected | retry
+    submitted_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    reviewed_at   TEXT,
+    doc_type      TEXT,
+    face_match    REAL,
+    selfie_age    REAL,
+    doc_faces     INTEGER,
+    note          TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_id_checks_user ON id_checks(user_id, id);
   CREATE TABLE IF NOT EXISTS tip_menu (
     id        INTEGER PRIMARY KEY,
     user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -166,6 +185,18 @@ db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
 
 // ---- Queries ----------------------------------------------------------------
 const q = {
+  // ID checks
+  setIdCheck:   db.prepare(`UPDATE users SET id_check = ? WHERE id = ?`),
+  setIdVerified: db.prepare(`UPDATE users SET id_check = 'verified', id_verified_at = datetime('now'), dob = ?, age_check = 'passed' WHERE id = ?`),
+  addIdCheck:   db.prepare('INSERT INTO id_checks (user_id, face_match, selfie_age, doc_faces) VALUES (?, ?, ?, ?)'),
+  idCheckById:  db.prepare('SELECT * FROM id_checks WHERE id = ?'),
+  latestIdCheck: db.prepare('SELECT * FROM id_checks WHERE user_id = ? ORDER BY id DESC LIMIT 1'),
+  recentIdChecks: db.prepare(`SELECT COUNT(*) AS n FROM id_checks WHERE user_id = ? AND submitted_at > datetime('now', '-1 day')`),
+  reviewIdCheck: db.prepare(`UPDATE id_checks SET status = ?, reviewed_at = datetime('now'), doc_type = ?, note = ? WHERE id = ? AND status = 'pending'`),
+  pendingIdChecks: db.prepare(`
+    SELECT c.*, u.name, u.email, u.dob FROM id_checks c JOIN users u ON u.id = c.user_id
+    WHERE c.status = 'pending' ORDER BY c.submitted_at`),
+
   // tokens
   credit:       db.prepare('UPDATE users SET tokens = tokens + ? WHERE id = ?'),
   debit:        db.prepare('UPDATE users SET tokens = tokens - :amount WHERE id = :id AND tokens >= :amount'),

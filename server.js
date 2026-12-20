@@ -8,6 +8,7 @@ const { Server } = require('socket.io');
 const fs = require('fs');
 const { q, transaction, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
 const ageCheck = require('./agecheck');
+const idstore = require('./idstore');
 const ALL_CATEGORIES = require('./categories');
 const TOKENS = require('./tokens');
 const payments = require('./payments');
@@ -40,7 +41,19 @@ fs.mkdirSync(REVIEW_DIR, { recursive: true });
 const reviewPhoto = id => path.join(REVIEW_DIR, `${Number(id)}.jpg`);
 const deleteReviewPhoto = id => fs.rm(reviewPhoto(id), { force: true }, () => {});
 if (AGE_CHECK_ON) ageCheck.load().catch(err => console.error('[age-check] failed to load models', err));
-const ageOk = u => !AGE_CHECK_ON || u.age_check === 'passed';
+
+// ---- ID verification (ID_CHECK=off to disable) ----------------------------------
+// Everyone uploads a photo of a government ID plus a live selfie; a moderator approves it.
+// Accounts whose email is listed in ID_CHECK_EXEMPT_EMAILS (comma-separated, set in Render, never in code)
+// skip both the ID check and the AI age check, e.g. the owner's own account.
+const ID_CHECK_ON = process.env.ID_CHECK !== 'off';
+const EXEMPT_EMAILS = new Set((process.env.ID_CHECK_EXEMPT_EMAILS || '').split(',').map(e => e.trim().toLowerCase()).filter(Boolean));
+const isExempt = u => !!u?.email && EXEMPT_EMAILS.has(u.email.toLowerCase());
+idstore.init(DATA_DIR);
+const idOk = u => !ID_CHECK_ON || u.id_check === 'verified' || isExempt(u);
+const ageOk = u => !AGE_CHECK_ON || u.age_check === 'passed' || u.id_check === 'verified' || isExempt(u);
+// The AI face-match score is only a rough hint, so moderators see a label rather than a number.
+const matchLabel = s => s == null ? 'no face found to compare' : s >= 0.6 ? 'likely the same person' : s >= 0.3 ? 'unsure' : 'likely different people';
 
 const app = express();
 const server = http.createServer(app);
@@ -97,7 +110,9 @@ function meJson(u) {
     id: u.id, email: u.email, name: u.name, age: ageFromDob(u.dob), gender: u.gender, seeking: u.seeking,
     minAge: u.min_age, maxAge: u.max_age, bio: u.bio, status: u.status,
     profileComplete: !!(u.name && u.gender),
-    ageCheck: AGE_CHECK_ON ? u.age_check : 'not-required',
+    ageCheck: !AGE_CHECK_ON || isExempt(u) ? 'not-required' : u.id_check === 'verified' ? 'passed' : u.age_check,
+    idCheck: !ID_CHECK_ON ? 'not-required' : isExempt(u) ? 'exempt' : u.id_check,
+    idCheckNote: ['rejected', 'none'].includes(u.id_check) ? (q.latestIdCheck.get(u.id)?.note || null) : null,
     tokens: u.tokens ?? 0,
   };
 }
@@ -248,6 +263,42 @@ app.get('/api/matches', requireAuth, (req, res) => {
   res.json(q.matches.all(req.user.id).map(m => ({ ...publicProfile(m), matchedAt: m.matched_at })));
 });
 
+// ID check submission. Body: 4-byte big-endian length of the ID photo, the ID photo (JPEG), then the selfie (JPEG).
+const isJpeg = b => b.length > 1000 && b[0] === 0xff && b[1] === 0xd8;
+app.post('/api/id-check', requireAuth, express.raw({ type: 'application/octet-stream', limit: '6mb' }), async (req, res) => {
+  const u = req.user;
+  if (!ID_CHECK_ON || idOk(u)) return res.json({ status: 'verified' });
+  if (u.id_check === 'pending') return res.json({ status: 'pending' });
+  if (u.id_check === 'rejected') return res.status(403).json({ error: 'Your ID check was not approved.' });
+  if (q.recentIdChecks.get(u.id).n >= 3) return res.status(429).json({ error: 'Too many attempts today. Please try again tomorrow.' });
+
+  const body = req.body;
+  if (!Buffer.isBuffer(body) || body.length < 8) return res.status(400).json({ error: 'No photos received.' });
+  const docLen = body.readUInt32BE(0);
+  const doc = body.subarray(4, 4 + docLen);
+  const selfie = body.subarray(4 + docLen);
+  if (docLen > body.length - 4 || !isJpeg(doc)) return res.status(400).json({ error: 'The ID photo could not be read. Please try again.' });
+  if (!isJpeg(selfie)) return res.status(400).json({ error: 'The selfie could not be read. Please try again.' });
+
+  // AI hints for the moderator. If the AI is unavailable the submission still goes to a moderator.
+  let ai = { docFaces: null, selfieFaces: null, selfieAge: null, similarity: null };
+  try {
+    ai = await ageCheck.compareIdToSelfie(doc, selfie);
+  } catch (err) {
+    console.error('[id-check] AI comparison failed', err);
+  }
+  if (ai.selfieFaces === 0) return res.json({ status: 'retry', message: "We couldn't see your face in the selfie. Please retake it in good light." });
+  if (ai.docFaces === 0) return res.json({ status: 'retry', message: "We couldn't see the photo on your ID. Retake it flat, in good light, with the whole ID in the frame." });
+
+  const { lastInsertRowid } = q.addIdCheck.run(u.id, ai.similarity, ai.selfieAge, ai.docFaces);
+  const checkId = Number(lastInsertRowid);
+  idstore.save(checkId, 'document', doc);
+  idstore.save(checkId, 'selfie', selfie);
+  q.setIdCheck.run('pending', u.id);
+  console.log(`[id-check] user ${u.id} submitted check ${checkId} (match ${ai.similarity?.toFixed(2)}, selfie age ~${ai.selfieAge?.toFixed(0)})`);
+  res.json({ status: 'pending' });
+});
+
 // Selfie in, decision out. Only the raw JPEG from the live camera is accepted.
 const AGE_MSG = {
   'bad-image': 'That photo could not be read. Please try again.',
@@ -308,7 +359,9 @@ app.delete('/api/account', requireAuth, (req, res) => {
   if (!verifyPassword(String(req.body.password ?? ''), req.user.pass_hash))
     return res.status(401).json({ error: 'Wrong password.' });
   kickUser(req.user.id, 'Your account was deleted.');
-  q.deleteUser.run(req.user.id); // cascades to sessions, likes, blocks, age checks
+  const pendingId = q.latestIdCheck.get(req.user.id);
+  if (pendingId) idstore.remove(pendingId.id);
+  q.deleteUser.run(req.user.id); // cascades to sessions, likes, blocks, age checks, id checks
   deleteReviewPhoto(req.user.id);
   res.clearCookie(COOKIE);
   res.json({ ok: true });
@@ -350,6 +403,65 @@ app.post('/admin/users/:id/status', requireAdmin, (req, res) => {
   q.resolveReportsFor.run(id);
   if (status !== 'active') kickUser(id, `Your account has been ${status}.`);
   res.json({ ok: true, id, status });
+});
+
+// ID-check review queue
+app.get('/admin/id-checks', requireAdmin, (req, res) => {
+  res.json(q.pendingIdChecks.all().map(c => ({
+    id: c.id, userId: c.user_id, name: c.name, email: c.email, statedDob: c.dob, statedAge: ageFromDob(c.dob),
+    submittedAt: c.submitted_at,
+    ai: {
+      faceMatch: matchLabel(c.face_match),
+      faceMatchScore: c.face_match == null ? null : Math.round(c.face_match * 100) / 100,
+      selfieAgeEstimate: c.selfie_age == null ? null : Math.round(c.selfie_age),
+      facesOnId: c.doc_faces,
+    },
+    document: `/admin/id-checks/${c.id}/document`, selfie: `/admin/id-checks/${c.id}/selfie`,
+  })));
+});
+app.get('/admin/id-checks/:id/:kind', requireAdmin, (req, res) => {
+  if (!['document', 'selfie'].includes(req.params.kind)) return res.sendStatus(404);
+  const img = idstore.load(req.params.id, req.params.kind);
+  if (!img) return res.sendStatus(404);
+  res.set('Cache-Control', 'no-store').type('jpeg').send(img);
+});
+// { decision: "approve", dob: "1990-05-01", docType: "passport" } - dob as printed on the ID
+// { decision: "retry", note: "Photo too blurry" }   - they can submit again
+// { decision: "reject", note: "..." }                - they can't use video
+// { decision: "underage" }                           - the ID shows they are under 18: bans the account
+app.post('/admin/id-checks/:id', requireAdmin, (req, res) => {
+  const check = q.idCheckById.get(Number(req.params.id));
+  if (!check) return res.sendStatus(404);
+  if (check.status !== 'pending') return res.status(409).json({ error: `Already ${check.status}` });
+  const { decision } = req.body;
+  const note = clean(req.body.note, 200) || null;
+  const docType = clean(req.body.docType, 30) || null;
+  const uid = check.user_id;
+  if (decision === 'approve') {
+    const dob = clean(req.body.dob, 10);
+    const age = ageFromDob(dob);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dob) || age < 0) return res.status(400).json({ error: 'Enter the date of birth from the ID as YYYY-MM-DD.' });
+    if (age < MIN_AGE) return res.status(400).json({ error: 'That date of birth is under 18. Use the "underage" decision.' });
+    transaction(() => {
+      q.reviewIdCheck.run('approved', docType, note, check.id);
+      q.setIdVerified.run(dob, uid);
+    });
+  } else if (decision === 'retry') {
+    q.reviewIdCheck.run('retry', docType, note || 'Please submit clearer photos.', check.id);
+    q.setIdCheck.run('none', uid);
+  } else if (decision === 'reject' || decision === 'underage') {
+    transaction(() => {
+      q.reviewIdCheck.run('rejected', docType, decision === 'underage' ? 'underage' : note, check.id);
+      q.setIdCheck.run('rejected', uid);
+      if (decision === 'underage') { q.setStatus.run('banned', uid); q.setAgeCheck.run('failed', uid); }
+    });
+    kickUser(uid, decision === 'underage' ? 'QuickFlirt is for adults only.' : 'Your ID check was not approved.');
+  } else {
+    return res.status(400).json({ error: 'decision must be approve, retry, reject or underage' });
+  }
+  idstore.remove(check.id); // photos are never kept after a decision
+  console.log(`[id-check] check ${check.id} for user ${uid}: ${decision}`);
+  res.json({ ok: true, decision });
 });
 
 // Age-check review queue: people the AI couldn't confidently clear.
@@ -417,6 +529,7 @@ function findMatch(entry) {
   removeFromQueue(entry.user.id);
   entry.user = q.userById.get(entry.user.id); // pick up profile edits
   if (!entry.user || entry.user.status !== 'active') return kickUser(entry.user?.id, 'Your account is not active.');
+  if (!idOk(entry.user)) return kickUser(entry.user.id, 'Please complete the ID check first.');
   if (!ageOk(entry.user)) return kickUser(entry.user.id, 'Please complete the age check first.');
   if (!categoryById(entry.category)) return entry.socket.emit('pick-category');
   const idx = queue.findIndex(id => {
@@ -454,6 +567,7 @@ io.use((socket, next) => {
   if (!user) return next(new Error('unauthorized'));
   if (user.status !== 'active') return next(new Error(user.status));
   if (!user.name || !user.gender) return next(new Error('profile-incomplete'));
+  if (!idOk(user)) return next(new Error('id-check'));
   if (!ageOk(user)) return next(new Error('age-check'));
   socket.data.userId = user.id;
   next();

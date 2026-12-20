@@ -18,6 +18,10 @@ services:
         value: /var/data/spark.db
       - key: ADMIN_KEY
         generateValue: true    # find it in the Render dashboard under Environment
+      - key: ID_ENCRYPTION_KEY
+        generateValue: true    # encrypts ID photos; never change it while reviews are waiting
+      - key: ID_CHECK_EXEMPT_EMAILS
+        sync: false            # set in the dashboard: emails that skip ID and age checks (e.g. the owner)
       - key: TURN_URL          # optional, e.g. turn:global.relay.metered.ca:443?transport=tcp
         sync: false
       - key: TURN_USERNAME
@@ -50,3 +54,7 @@ services:
         value: test            # free test tokens; never set this on the production service
       - key: ADMIN_KEY
         generateValue: true
+      - key: ID_ENCRYPTION_KEY
+        generateValue: true
+      - key: ID_CHECK_EXEMPT_EMAILS
+        sync: false

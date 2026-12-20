@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>QuickFlirt moderation</title>
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    body { padding: 20px; }
+    .wrap { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    .check { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 12px; }
+    .photos { display: grid; grid-template-columns: 3fr 2fr; gap: 12px; }
+    .photos figure { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+    .photos img { width: 100%; border-radius: 10px; background: #000; cursor: zoom-in; }
+    .photos figcaption { font-size: 12px; color: var(--muted); }
+    .facts { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; }
+    .fact { background: #140f18; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+    .fact b { color: var(--text); }
+    .warn { color: #f5c451; }
+    .decide { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .decide .full { grid-column: 1 / -1; }
+    .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+    .zoom { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: flex; align-items: center; justify-content: center; z-index: 50; }
+    .zoom img { max-width: 96vw; max-height: 96vh; }
+    @media (max-width: 640px) { .photos, .decide { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="row between"><div class="logo">QuickFlirt<span>Mod</span></div><button id="logout" class="ghost small-btn hidden">Lock</button></div>
+
+    <div id="login" class="card stack">
+      <h2>Moderator sign-in</h2>
+      <p class="muted small">Enter the <code>ADMIN_KEY</code> from Render (service → Environment). It's kept only in this browser tab.</p>
+      <input type="password" id="key" placeholder="Admin key" autocomplete="off" />
+      <button id="unlock" class="primary">Unlock</button>
+      <p id="login-msg" class="error"></p>
+    </div>
+
+    <div id="main" class="hidden stack">
+      <div class="row between"><h2>ID checks waiting <span id="count" class="muted"></span></h2><button id="reload" class="ghost small-btn">Refresh</button></div>
+      <p class="muted small">Check that the ID is a real government photo ID, the person in the selfie matches the ID photo, and the date of birth shows 18 or older. Photos are deleted as soon as you decide.</p>
+      <div id="list" class="stack"></div>
+    </div>
+  </div>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    let key = sessionStorage.getItem('qf-admin-key') || '';
+
+    async function call(method, url, body) {
+      const res = await fetch(url, {
+        method, headers: { 'x-admin-key': key, ...(body ? { 'Content-Type': 'application/json' } : {}) },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+      if (res.status === 403) { lock('Wrong key.'); throw new Error('forbidden'); }
+      return res;
+    }
+
+    function lock(msg = '') {
+      key = ''; sessionStorage.removeItem('qf-admin-key');
+      $('main').classList.add('hidden'); $('logout').classList.add('hidden'); $('login').classList.remove('hidden');
+      $('login-msg').textContent = msg;
+    }
+
+    async function image(url) {
+      const res = await call('GET', url);
+      return res.ok ? URL.createObjectURL(await res.blob()) : '';
+    }
+
+    function el(tag, props = {}, ...kids) {
+      const e = Object.assign(document.createElement(tag), props);
+      e.append(...kids);
+      return e;
+    }
+
+    async function load() {
+      const res = await call('GET', '/admin/id-checks');
+      const checks = await res.json();
+      $('login').classList.add('hidden'); $('main').classList.remove('hidden'); $('logout').classList.remove('hidden');
+      $('count').textContent = `(${checks.length})`;
+      const list = $('list');
+      list.innerHTML = '';
+      if (!checks.length) list.append(el('p', { className: 'muted', textContent: 'Nothing to review. 🎉' }));
+      for (const c of checks) list.append(await card(c));
+    }
+
+    async function card(c) {
+      const [docUrl, selfieUrl] = await Promise.all([image(c.document), image(c.selfie)]);
+      const zoomable = (src, alt) => { const i = el('img', { src, alt }); i.onclick = () => { const z = el('div', { className: 'zoom' }, el('img', { src })); z.onclick = () => z.remove(); document.body.append(z); }; return i; };
+      const fact = (label, value, warn) => el('span', { className: 'fact' + (warn ? ' warn' : '') }, label + ': ', el('b', { textContent: value }));
+      const ageEst = c.ai.selfieAgeEstimate;
+      const box = el('div', { className: 'check' },
+        el('div', { className: 'row between' }, el('strong', { textContent: `${c.name || '(no name yet)'} · ${c.email}` }), el('span', { className: 'muted small', textContent: `Submitted ${c.submittedAt} UTC` })),
+        el('div', { className: 'photos' },
+          el('figure', {}, zoomable(docUrl, 'ID'), el('figcaption', { textContent: 'ID document (tap to zoom)' })),
+          el('figure', {}, zoomable(selfieUrl, 'Selfie'), el('figcaption', { textContent: 'Live selfie' }))),
+        el('div', { className: 'facts' },
+          fact('Date of birth they gave', `${c.statedDob} (age ${c.statedAge})`),
+          fact('AI face match', c.ai.faceMatch, c.ai.faceMatch !== 'likely the same person'),
+          fact('AI age guess from selfie', ageEst == null ? 'n/a' : `~${ageEst}`, ageEst != null && ageEst < 21),
+          fact('Faces found on ID', c.ai.facesOnId ?? 'n/a', c.ai.facesOnId === 0)),
+        el('p', { className: 'muted small', textContent: 'The AI hints are rough and can be wrong. Always judge the photos yourself.' }));
+
+      const docType = el('select', {}, ...['passport', "driver's license", 'national ID card', 'other'].map(t => el('option', { value: t, textContent: t })));
+      const dob = el('input', { type: 'date' });
+      const note = el('input', { placeholder: 'Note to the user (for retry or reject)', maxLength: 200 });
+      const msg = el('p', { className: 'small' });
+      const decide = async (decision, extra = {}) => {
+        if (decision === 'underage' && !confirm('Ban this account because the ID shows they are under 18?')) return;
+        if (decision === 'reject' && !confirm('Reject this ID? They will not be able to use video.')) return;
+        const res = await call('POST', `/admin/id-checks/${c.id}`, { decision, docType: docType.value, note: note.value, ...extra });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) { msg.className = 'small err-text'; msg.textContent = data.error || 'Failed'; return; }
+        box.replaceChildren(el('p', { className: 'ok-text', textContent: `${c.name || c.email}: ${decision}. Photos deleted.` }));
+        $('count').textContent = `(${$('list').querySelectorAll('.photos').length})`;
+      };
+      const approve = el('button', { className: 'primary', textContent: 'Approve' });
+      approve.onclick = () => {
+        if (!dob.value) { msg.className = 'small err-text'; msg.textContent = 'Enter the date of birth printed on the ID first.'; return; }
+        decide('approve', { dob: dob.value });
+      };
+      const retry = el('button', { className: 'ghost', textContent: 'Ask to retry' });
+      retry.onclick = () => decide('retry');
+      const reject = el('button', { className: 'ghost', textContent: 'Reject' });
+      reject.onclick = () => decide('reject');
+      const underage = el('button', { className: 'danger', textContent: 'Under 18 → ban' });
+      underage.onclick = () => decide('underage');
+
+      box.append(
+        el('div', { className: 'decide' },
+          el('label', {}, 'ID type', docType),
+          el('label', {}, 'Date of birth on the ID', dob),
+          el('label', { className: 'full' }, 'Note', note)),
+        el('div', { className: 'buttons' }, approve, retry, reject, underage),
+        msg);
+      return box;
+    }
+
+    $('unlock').onclick = () => { key = $('key').value.trim(); sessionStorage.setItem('qf-admin-key', key); $('login-msg').textContent = ''; load().catch(() => {}); };
+    $('key').onkeydown = e => { if (e.key === 'Enter') $('unlock').click(); };
+    $('reload').onclick = () => load().catch(() => {});
+    $('logout').onclick = () => lock();
+    if (key) load().catch(() => {});
+  </script>
+</body>
+</html>

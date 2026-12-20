@@ -122,6 +122,7 @@ function goHome(message) {
 }
 
 // ---- Main menu ---------------------------------------------------------------
+const ID_LABEL = { verified: 'Verified ✓', none: 'Not done yet', pending: 'Being reviewed', rejected: 'Not approved', exempt: 'Not required for your account', 'not-required': 'Not required' };
 const AGE_LABEL = { passed: 'Passed ✓', none: 'Not done yet', review: 'Waiting for a moderator', failed: 'Not passed', 'not-required': 'Not required' };
 
 function openMenu(message) {
@@ -134,11 +135,14 @@ function openMenu(message) {
 
   let note = '';
   if (me.status !== 'active') note = 'Your account is suspended while our team reviews reports.';
+  else if (me.idCheck === 'none') note = "You'll verify your ID first. It only takes a minute, once.";
+  else if (me.idCheck === 'pending') note = 'Your ID is being reviewed. Usually within 24 hours.';
+  else if (me.idCheck === 'rejected') note = 'Your ID check was not approved.';
   else if (me.ageCheck === 'none') note = "You'll take a quick selfie age check first.";
   else if (me.ageCheck === 'review') note = 'Your age check is waiting for a moderator.';
   else if (me.ageCheck === 'failed') note = 'QuickFlirt is only for adults 18 and over.';
   $('start-note').textContent = note;
-  $('start-btn').disabled = me.status !== 'active' || me.ageCheck === 'failed';
+  $('start-btn').disabled = me.status !== 'active' || me.ageCheck === 'failed' || me.idCheck === 'rejected';
 
   $('menu-msg').textContent = message || '';
   $('menu-msg').classList.toggle('hidden', !message);
@@ -201,6 +205,7 @@ async function openMatches() {
 function openAccount() {
   $('acct-email').textContent = me.email;
   $('acct-age').textContent = AGE_LABEL[me.ageCheck] || me.ageCheck;
+  $('acct-id').textContent = ID_LABEL[me.idCheck] || me.idCheck;
   $('acct-status').textContent = me.status === 'active' ? 'Active' : me.status[0].toUpperCase() + me.status.slice(1);
   show('account');
 }
@@ -455,9 +460,125 @@ async function startDating() {
     }
     $('local').srcObject = localStream;
   }
+  if (['none', 'pending', 'rejected'].includes(me.idCheck)) return openIdCheck();
   if (me.ageCheck === 'passed' || me.ageCheck === 'not-required') startVideo();
   else openAgeCheck();
 }
+
+// ---- 2c. ID verification -----------------------------------------------------------
+let idDoc = null;     // JPEG blob of the ID
+let idSelfie = null;  // JPEG blob of the selfie
+
+function idStatus(text, cls) {
+  $('id-form').classList.add('hidden');
+  $('id-status').classList.remove('hidden');
+  $('id-status-text').className = 'age-msg ' + cls;
+  $('id-status-text').textContent = text;
+  $('id-refresh').classList.toggle('hidden', cls !== 'wait');
+}
+
+function openIdCheck() {
+  show('idcheck');
+  if (me.idCheck === 'pending') return idStatus("Thanks! Your ID is being reviewed by a moderator, usually within 24 hours. Come back then and tap Check again.", 'wait');
+  if (me.idCheck === 'rejected') return idStatus('Your ID check was not approved' + (me.idCheckNote && me.idCheckNote !== 'underage' ? `: ${me.idCheckNote}` : '.'), 'bad');
+  $('id-form').classList.remove('hidden');
+  $('id-status').classList.add('hidden');
+  $('id-note').classList.toggle('hidden', !me.idCheckNote);
+  $('id-note').textContent = me.idCheckNote ? `A moderator asked you to try again: ${me.idCheckNote}` : '';
+  idDoc = idSelfie = null;
+  $('id-preview').classList.add('hidden');
+  $('id-selfie-preview').classList.add('hidden');
+  $('id-file-label').textContent = '📷 Take or choose a photo';
+  $('id-take-selfie').textContent = 'Take selfie';
+  $('id-msg').textContent = '';
+  $('id-file').value = '';
+  localStream.getVideoTracks().forEach(t => (t.enabled = true));
+  $('id-selfie-video').srcObject = localStream;
+  updateIdSubmit();
+}
+
+function updateIdSubmit() { $('id-submit').disabled = !(idDoc && idSelfie); }
+
+// Shrink any image to a JPEG no bigger than maxSide pixels.
+function toJpeg(source, w, h, maxSide, mirror = false) {
+  const scale = Math.min(1, maxSide / Math.max(w, h));
+  const c = document.createElement('canvas');
+  c.width = Math.round(w * scale);
+  c.height = Math.round(h * scale);
+  const ctx = c.getContext('2d');
+  if (mirror) { ctx.translate(c.width, 0); ctx.scale(-1, 1); }
+  ctx.drawImage(source, 0, 0, c.width, c.height);
+  return new Promise(resolve => c.toBlob(resolve, 'image/jpeg', 0.9));
+}
+
+$('id-file').onchange = async () => {
+  const f = $('id-file').files[0];
+  if (!f) return;
+  try {
+    const bmp = await createImageBitmap(f, { imageOrientation: 'from-image' });
+    idDoc = await toJpeg(bmp, bmp.width, bmp.height, 1600);
+    $('id-preview').src = URL.createObjectURL(idDoc);
+    $('id-preview').classList.remove('hidden');
+    $('id-file-label').textContent = '📷 Retake ID photo';
+    $('id-msg').textContent = '';
+  } catch {
+    idDoc = null;
+    $('id-msg').className = 'age-msg bad';
+    $('id-msg').textContent = "That photo couldn't be opened. Please try another one.";
+  }
+  updateIdSubmit();
+};
+
+$('id-take-selfie').onclick = async () => {
+  const v = $('id-selfie-video');
+  $('id-selfie-preview').classList.add('hidden');
+  idSelfie = null; updateIdSubmit();
+  const cd = $('id-countdown');
+  cd.classList.remove('hidden');
+  for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise(r => setTimeout(r, 700)); }
+  cd.classList.add('hidden');
+  if (v.videoWidth < 160) { $('id-msg').className = 'age-msg bad'; $('id-msg').textContent = 'Camera is not ready yet. Try again.'; return; }
+  idSelfie = await toJpeg(v, v.videoWidth, v.videoHeight, 800);
+  $('id-selfie-preview').src = URL.createObjectURL(idSelfie);
+  $('id-selfie-preview').classList.remove('hidden');
+  $('id-take-selfie').textContent = 'Retake selfie';
+  updateIdSubmit();
+};
+
+$('id-submit').onclick = async () => {
+  const btn = $('id-submit');
+  btn.disabled = true;
+  $('id-msg').className = 'age-msg';
+  $('id-msg').textContent = 'Uploading…';
+  const len = new Uint8Array(4);
+  new DataView(len.buffer).setUint32(0, idDoc.size);
+  try {
+    const res = await fetch('/api/id-check', {
+      method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: new Blob([len, idDoc, idSelfie]),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Upload failed. Please try again.');
+    if (data.status === 'retry') {
+      $('id-msg').className = 'age-msg bad';
+      $('id-msg').textContent = data.message;
+      btn.disabled = false;
+      return;
+    }
+    me = await api('GET', '/api/me');
+    if (data.status === 'verified') return startDating();
+    openIdCheck();
+  } catch (ex) {
+    $('id-msg').className = 'age-msg bad';
+    $('id-msg').textContent = ex.message;
+    btn.disabled = false;
+  }
+};
+
+$('id-refresh').onclick = async () => {
+  me = await api('GET', '/api/me');
+  if (me.idCheck === 'verified' || me.idCheck === 'exempt') return startDating();
+  openIdCheck();
+};
 
 // ---- 2. Profile ------------------------------------------------------------
 function openProfile() {
@@ -706,7 +827,7 @@ function connect() {
     if (err.message === 'unauthorized') { setMode('login'); show('auth'); return; }
     api('GET', '/api/me').then(m => {
       me = m;
-      if (err.message === 'age-check') return startDating();
+      if (err.message === 'age-check' || err.message === 'id-check') return startDating();
       if (err.message === 'profile-incomplete') return openProfile();
       openMenu(err.message === 'suspended' || err.message === 'banned' ? `Your account is ${err.message}.` : 'Could not connect. Please try again.');
     }).catch(() => { setMode('login'); show('auth'); });

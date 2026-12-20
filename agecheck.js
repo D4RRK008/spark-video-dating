@@ -70,23 +70,18 @@ function load() {
   return humanPromise;
 }
 
-/**
- * Analyze a JPEG. Resolves to
- *   { ok: false, reason }                          - unusable photo (no face, several faces, too small...)
- *   { ok: true, age, real, live, faceScore }       - one clear face
- */
-function analyze(jpegBuffer) {
+// Decode a JPEG and run face analysis. Runs one image at a time (see queue).
+function detectFaces(jpegBuffer, maxSide = MAX_SIDE) {
   const job = queue.then(async () => {
     const human = await load();
     let img;
     try {
-      img = jpeg.decode(jpegBuffer, { useTArray: true, formatAsRGBA: false, maxResolutionInMP: 2, maxMemoryUsageInMB: 64 });
+      img = jpeg.decode(jpegBuffer, { useTArray: true, formatAsRGBA: false, maxResolutionInMP: 2.5, maxMemoryUsageInMB: 64 });
     } catch {
       return { ok: false, reason: 'bad-image' };
     }
-    if (img.width > MAX_SIDE || img.height > MAX_SIDE || img.width < 160 || img.height < 160)
+    if (img.width > maxSide || img.height > maxSide || img.width < 160 || img.height < 160)
       return { ok: false, reason: 'bad-size' };
-
     const tensor = human.tf.tidy(() =>
       human.tf.expandDims(human.tf.tensor3d(img.data, [img.height, img.width, 3], 'int32'), 0));
     let result;
@@ -95,17 +90,50 @@ function analyze(jpegBuffer) {
     } finally {
       tensor.dispose();
     }
-    const faces = result.face.filter(f => f.score >= 0.6);
-    if (faces.length === 0) return { ok: false, reason: 'no-face' };
-    if (faces.length > 1) return { ok: false, reason: 'many-faces' };
-    const f = faces[0];
-    const [, , w, h] = f.box;
-    if (Math.min(w, h) < Math.min(img.width, img.height) * 0.2) return { ok: false, reason: 'too-far' };
-    if (typeof f.age !== 'number') return { ok: false, reason: 'no-face' };
-    return { ok: true, age: f.age, real: f.real ?? null, live: f.live ?? null, faceScore: f.score };
+    const faces = result.face.filter(f => f.score >= 0.5).sort((a, b) => b.box[2] * b.box[3] - a.box[2] * a.box[3]);
+    return { ok: true, width: img.width, height: img.height, faces };
   });
   queue = job.catch(() => {});
   return job;
 }
 
-module.exports = { analyze, load };
+/**
+ * Analyze a selfie. Resolves to
+ *   { ok: false, reason }                          - unusable photo (no face, several faces, too small...)
+ *   { ok: true, age, real, live, faceScore }       - one clear face
+ */
+async function analyze(jpegBuffer) {
+  const r = await detectFaces(jpegBuffer);
+  if (!r.ok) return r;
+  const faces = r.faces.filter(f => f.score >= 0.6);
+  if (faces.length === 0) return { ok: false, reason: 'no-face' };
+  if (faces.length > 1) return { ok: false, reason: 'many-faces' };
+  const f = faces[0];
+  const [, , w, h] = f.box;
+  if (Math.min(w, h) < Math.min(r.width, r.height) * 0.2) return { ok: false, reason: 'too-far' };
+  if (typeof f.age !== 'number') return { ok: false, reason: 'no-face' };
+  return { ok: true, age: f.age, real: f.real ?? null, live: f.live ?? null, faceScore: f.score, embedding: f.embedding };
+}
+
+/**
+ * Compare the face on an ID document with a selfie, as a hint for the moderator (not a decision).
+ * Resolves to { docFaces, selfieFaces, selfieAge, similarity (0..1 or null) }.
+ */
+async function compareIdToSelfie(docJpeg, selfieJpeg) {
+  const human = await load();
+  const doc = await detectFaces(docJpeg, 1600);
+  const selfie = await detectFaces(selfieJpeg, 1600);
+  const d = doc.ok ? doc.faces[0] : null;
+  const s = selfie.ok ? selfie.faces[0] : null;
+  let similarity = null;
+  if (d?.embedding?.length && s?.embedding?.length) similarity = human.match.similarity(d.embedding, s.embedding);
+  return {
+    docFaces: doc.ok ? doc.faces.length : 0,
+    selfieFaces: selfie.ok ? selfie.faces.length : 0,
+    selfieAge: s?.age ?? null,
+    docAge: d?.age ?? null,
+    similarity,
+  };
+}
+
+module.exports = { analyze, compareIdToSelfie, load };

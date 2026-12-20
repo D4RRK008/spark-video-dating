@@ -25,6 +25,9 @@ app.use(express.json({ limit: '10kb' }));
 
 app.get('/healthz', (req, res) => res.send('ok'));
 
+// SITE_BANNER (e.g. on the staging service) shows a strip across the top of every page.
+app.get('/api/site', (req, res) => res.json({ banner: process.env.SITE_BANNER || '' }));
+
 // WebRTC servers. Set TURN_URL / TURN_USERNAME / TURN_CREDENTIAL so calls connect on strict networks.
 app.get('/api/ice', (req, res) => {
   const iceServers = [{ urls: process.env.STUN_URL || 'stun:stun.l.google.com:19302' }];

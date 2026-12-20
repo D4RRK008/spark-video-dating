@@ -3,6 +3,13 @@ const $ = id => document.getElementById(id);
 
 // STUN/TURN servers come from the server (/api/ice), configured with environment variables.
 let ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
+fetch('/api/site').then(r => r.json()).then(({ banner }) => {
+  if (!banner) return;
+  const b = document.createElement('div');
+  b.className = 'site-banner';
+  b.textContent = banner;
+  document.body.prepend(b);
+}).catch(() => {});
 fetch('/api/ice').then(r => r.json()).then(c => { ICE = c; }).catch(() => {});
 
 let me = null;

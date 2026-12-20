@@ -41,3 +41,14 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
    Your moderator key (`ADMIN_KEY`) is in the service's **Environment** tab.
 4. Optional but recommended: add a TURN service (e.g. Metered, Twilio or Cloudflare Calls) and set
    `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` so calls connect on mobile data and strict Wi-Fi.
+
+## Test site (staging)
+`render.yaml` also creates **spark-staging**, a free test copy that deploys from the `staging` branch and shows a
+yellow "TEST SITE" banner. Its database resets on every deploy.
+
+Workflow:
+1. Make changes on the `staging` branch and push. They appear on the spark-staging site in a few minutes.
+2. Try them out there (a phone and a second browser make a good two-person test).
+3. When happy, open a pull request from `staging` into `main` on GitHub and merge it. Production then deploys.
+
+The free plan sleeps after 15 minutes without visitors, so the first visit after a break takes about a minute to load.

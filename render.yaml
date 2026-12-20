@@ -1,7 +1,9 @@
 # Render Blueprint: https://render.com/docs/blueprint-spec
 services:
+  # Production: deploys from the main branch
   - type: web
     name: spark
+    branch: main
     runtime: node
     plan: starter              # a paid plan is required for the persistent disk below
     buildCommand: npm ci
@@ -26,3 +28,23 @@ services:
       name: spark-data
       mountPath: /var/data
       sizeGB: 1
+
+  # Test site: deploys from the staging branch. Free plan, no disk, so its data
+  # resets whenever it redeploys or restarts (fine for testing).
+  - type: web
+    name: spark-staging
+    runtime: node
+    plan: free
+    branch: staging
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production
+      - key: SITE_BANNER
+        value: "TEST SITE: data here is temporary"
+      - key: ADMIN_KEY
+        generateValue: true

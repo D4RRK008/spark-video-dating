@@ -98,3 +98,6 @@ dialog form { display: flex; flex-direction: column; gap: 10px; }
 .linkish { background: none; color: var(--muted); text-decoration: underline; padding: 4px; font-weight: 400; }
 .matches li { display: flex; justify-content: space-between; gap: 8px; }
 .matches li .muted { font-size: 12px; }
+
+.site-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 20; background: #f5b400; color: #1a1300;
+  text-align: center; font-weight: 700; font-size: 12px; padding: 3px; pointer-events: none; }

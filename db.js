@@ -1,0 +1,120 @@
+// SQLite storage (Node's built-in node:sqlite) + password and session helpers.
+const { DatabaseSync } = require('node:sqlite');
+const crypto = require('crypto');
+const path = require('path');
+
+const db = new DatabaseSync(process.env.DB_PATH || path.join(__dirname, 'spark.db'));
+db.exec(`
+  PRAGMA journal_mode = WAL;
+  PRAGMA foreign_keys = ON;
+
+  CREATE TABLE IF NOT EXISTS users (
+    id          INTEGER PRIMARY KEY,
+    email       TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    pass_hash   TEXT NOT NULL,
+    dob         TEXT NOT NULL,
+    name        TEXT NOT NULL DEFAULT '',
+    gender      TEXT,
+    seeking     TEXT NOT NULL DEFAULT 'everyone',
+    min_age     INTEGER NOT NULL DEFAULT 18,
+    max_age     INTEGER NOT NULL DEFAULT 99,
+    bio         TEXT NOT NULL DEFAULT '',
+    status      TEXT NOT NULL DEFAULT 'active',  -- active | suspended | banned
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE TABLE IF NOT EXISTS sessions (
+    token_hash  TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    expires_at  INTEGER NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS blocks (
+    blocker_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    blocked_id  INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (blocker_id, blocked_id)
+  );
+  CREATE TABLE IF NOT EXISTS likes (
+    liker_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    liked_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (liker_id, liked_id)
+  );
+  CREATE TABLE IF NOT EXISTS reports (
+    id          INTEGER PRIMARY KEY,
+    reporter_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    reported_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    reason      TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    resolved    INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_reports_reported ON reports(reported_id, resolved);
+`);
+
+// ---- Passwords (scrypt) ------------------------------------------------------
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(pw, salt, 64);
+  return `scrypt$${salt.toString('hex')}$${hash.toString('hex')}`;
+}
+function verifyPassword(pw, stored) {
+  const [, saltHex, hashHex] = String(stored).split('$');
+  if (!saltHex || !hashHex) return false;
+  const expected = Buffer.from(hashHex, 'hex');
+  const actual = crypto.scryptSync(pw, Buffer.from(saltHex, 'hex'), expected.length);
+  return crypto.timingSafeEqual(expected, actual);
+}
+
+// ---- Sessions (only a SHA-256 of the token is stored) ------------------------
+const SESSION_DAYS = 30;
+const sha = t => crypto.createHash('sha256').update(t).digest('hex');
+
+function createSession(userId) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  db.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+    .run(sha(token), userId, Date.now() + SESSION_DAYS * 864e5);
+  return token;
+}
+function userIdForToken(token) {
+  if (!token) return null;
+  const row = db.prepare('SELECT user_id, expires_at FROM sessions WHERE token_hash = ?').get(sha(token));
+  if (!row) return null;
+  if (row.expires_at < Date.now()) { deleteSession(token); return null; }
+  return row.user_id;
+}
+function deleteSession(token) {
+  if (token) db.prepare('DELETE FROM sessions WHERE token_hash = ?').run(sha(token));
+}
+db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
+
+// ---- Queries ----------------------------------------------------------------
+const q = {
+  userByEmail:  db.prepare('SELECT * FROM users WHERE email = ?'),
+  userById:     db.prepare('SELECT * FROM users WHERE id = ?'),
+  createUser:   db.prepare('INSERT INTO users (email, pass_hash, dob) VALUES (?, ?, ?)'),
+  updateProfile: db.prepare(`UPDATE users SET name = ?, gender = ?, seeking = ?, min_age = ?, max_age = ?, bio = ? WHERE id = ?`),
+  deleteUser:   db.prepare('DELETE FROM users WHERE id = ?'),
+  setStatus:    db.prepare('UPDATE users SET status = ? WHERE id = ?'),
+  blockedEither: db.prepare(`SELECT 1 FROM blocks WHERE (blocker_id = ? AND blocked_id = ?) OR (blocker_id = ? AND blocked_id = ?)`),
+  addBlock:     db.prepare('INSERT OR IGNORE INTO blocks (blocker_id, blocked_id) VALUES (?, ?)'),
+  addLike:      db.prepare('INSERT OR IGNORE INTO likes (liker_id, liked_id) VALUES (?, ?)'),
+  likes:        db.prepare('SELECT 1 FROM likes WHERE liker_id = ? AND liked_id = ?'),
+  matches: db.prepare(`
+    SELECT u.id, u.name, u.dob, u.gender, u.bio, MAX(a.created_at, b.created_at) AS matched_at
+    FROM likes a
+    JOIN likes b ON b.liker_id = a.liked_id AND b.liked_id = a.liker_id
+    JOIN users u ON u.id = a.liked_id
+    WHERE a.liker_id = ? AND u.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = a.liker_id AND k.blocked_id = u.id)
+                                               OR (k.blocker_id = u.id AND k.blocked_id = a.liker_id))
+    ORDER BY matched_at DESC`),
+  addReport:    db.prepare('INSERT INTO reports (reporter_id, reported_id, reason) VALUES (?, ?, ?)'),
+  openReporters: db.prepare(`SELECT COUNT(DISTINCT reporter_id) AS n FROM reports WHERE reported_id = ? AND resolved = 0`),
+  underageReporters: db.prepare(`SELECT COUNT(DISTINCT reporter_id) AS n FROM reports WHERE reported_id = ? AND resolved = 0 AND reason = 'underage'`),
+  listReports: db.prepare(`
+    SELECT r.*, u.name AS reported_name, u.email AS reported_email, u.status AS reported_status
+    FROM reports r LEFT JOIN users u ON u.id = r.reported_id
+    WHERE r.resolved = ? ORDER BY r.created_at DESC LIMIT 500`),
+  resolveReportsFor: db.prepare('UPDATE reports SET resolved = 1 WHERE reported_id = ?'),
+};
+
+module.exports = { db, q, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession };

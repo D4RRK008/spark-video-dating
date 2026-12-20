@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Spark — Live video dating (18+)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- 1. Log in / sign up -->
+  <section id="auth" class="screen">
+    <div class="card narrow">
+      <div class="logo">Spark<span>18+</span></div>
+      <h1>Live video dating for adults</h1>
+      <p class="muted">Meet new people face to face, one at a time. You must be 18 or older to join.</p>
+      <div class="tabs">
+        <button id="tab-signup" class="tab active" type="button">Sign up</button>
+        <button id="tab-login" class="tab" type="button">Log in</button>
+      </div>
+      <form id="auth-form" class="stack">
+        <label>Email <input type="email" id="email" autocomplete="email" required /></label>
+        <label>Password <input type="password" id="password" minlength="8" autocomplete="new-password" required /></label>
+        <div id="signup-only" class="stack">
+          <label>Date of birth <input type="date" id="dob" /></label>
+          <div class="rules">
+            <strong>Community rules</strong>
+            <ul>
+              <li>You are 18 or older, and so is everyone on your camera.</li>
+              <li>No recording, screenshots or sharing of other users.</li>
+              <li>Consent comes first. If someone skips you or says no, move on.</li>
+              <li>No harassment, hate, threats, or soliciting money.</li>
+              <li>Report anyone who looks underage or breaks these rules.</li>
+            </ul>
+          </div>
+          <label class="check"><input type="checkbox" id="agree" /> I am 18 or older and I agree to these rules.</label>
+        </div>
+        <p class="error" id="auth-error"></p>
+        <button id="auth-submit" class="primary">Create account</button>
+      </form>
+      <button id="leave" class="ghost">I'm under 18 — leave</button>
+    </div>
+  </section>
+
+  <!-- 2. Profile -->
+  <section id="profile" class="screen">
+    <div class="card narrow">
+      <div class="row between"><h2>Your profile</h2><span id="me-email" class="muted small"></span></div>
+      <label>Display name <input id="name" maxlength="30" placeholder="First name or nickname" /></label>
+      <div class="row">
+        <label>I am
+          <select id="gender">
+            <option value="woman">A woman</option>
+            <option value="man">A man</option>
+            <option value="nonbinary">Nonbinary</option>
+          </select>
+        </label>
+        <label>Looking for
+          <select id="seeking">
+            <option value="everyone">Everyone</option>
+            <option value="woman">Women</option>
+            <option value="man">Men</option>
+            <option value="nonbinary">Nonbinary people</option>
+          </select>
+        </label>
+      </div>
+      <div class="row">
+        <label>Age from <input type="number" id="minAge" min="18" max="120" value="18" /></label>
+        <label>to <input type="number" id="maxAge" min="18" max="120" value="60" /></label>
+      </div>
+      <label>About you <textarea id="bio" maxlength="160" rows="2" placeholder="A line or two about you"></textarea></label>
+      <p class="error" id="profile-error"></p>
+      <button id="save" class="primary">Save &amp; start video dating</button>
+      <div class="row between">
+        <button id="logout" class="ghost" type="button">Log out</button>
+        <button id="delete-account" class="linkish" type="button">Delete account</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3. Video chat -->
+  <section id="chat" class="screen">
+    <div class="stage">
+      <div class="videos">
+        <div class="remote-wrap">
+          <video id="remote" autoplay playsinline></video>
+          <div id="remote-overlay" class="overlay">
+            <div class="spinner"></div>
+            <p id="status-text">Looking for someone…</p>
+          </div>
+          <div id="partner-card" class="partner-card hidden">
+            <strong id="p-name"></strong>, <span id="p-age"></span>
+            <div id="p-bio" class="muted small"></div>
+            <div id="p-cam" class="small badge">Camera hidden</div>
+          </div>
+          <div id="liked-badge" class="liked-badge hidden">♥ They liked you</div>
+        </div>
+        <div class="local-wrap">
+          <video id="local" autoplay playsinline muted></video>
+          <div id="local-hidden" class="local-hidden">Your camera is hidden</div>
+        </div>
+      </div>
+      <div class="controls">
+        <button id="cam-btn" class="toggle">Show my camera</button>
+        <button id="mic-btn" class="toggle on">Mic on</button>
+        <button id="like-btn" class="like" disabled>♥ Like</button>
+        <button id="next-btn" class="primary">Next</button>
+        <button id="report-btn" class="danger" disabled>Report</button>
+        <button id="stop-btn" class="ghost">Stop</button>
+        <button id="profile-btn" class="ghost">Profile</button>
+      </div>
+    </div>
+    <aside class="side">
+      <div class="side-head">Chat</div>
+      <div id="messages" class="messages"></div>
+      <form id="chat-form">
+        <input id="chat-input" maxlength="500" placeholder="Say hi…" autocomplete="off" disabled />
+        <button disabled id="send-btn">Send</button>
+      </form>
+      <div class="side-head">Matches</div>
+      <ul id="matches" class="matches"><li class="muted small">Mutual likes show up here.</li></ul>
+    </aside>
+  </section>
+
+  <!-- Report dialog -->
+  <dialog id="report-dialog">
+    <form method="dialog">
+      <h3>Report this person</h3>
+      <p class="muted small">They will be disconnected and blocked from matching with you again.</p>
+      <label class="check"><input type="radio" name="reason" value="underage" checked /> Looks under 18</label>
+      <label class="check"><input type="radio" name="reason" value="non-consensual" /> Unwanted or explicit behavior</label>
+      <label class="check"><input type="radio" name="reason" value="harassment" /> Harassment or hate</label>
+      <label class="check"><input type="radio" name="reason" value="scam" /> Scam or asking for money</label>
+      <label class="check"><input type="radio" name="reason" value="other" /> Something else</label>
+      <div class="row end">
+        <button value="cancel" class="ghost">Cancel</button>
+        <button value="submit" class="danger">Report &amp; block</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Delete account dialog -->
+  <dialog id="delete-dialog">
+    <form method="dialog">
+      <h3>Delete your account?</h3>
+      <p class="muted small">Your profile, likes and matches will be permanently removed.</p>
+      <label>Confirm with your password <input type="password" id="delete-password" /></label>
+      <p class="error" id="delete-error"></p>
+      <div class="row end">
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="delete" class="danger" id="delete-confirm">Delete forever</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

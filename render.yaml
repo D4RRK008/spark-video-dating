@@ -1,0 +1,28 @@
+# Render Blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: spark
+    runtime: node
+    plan: starter              # a paid plan is required for the persistent disk below
+    buildCommand: npm ci
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: NODE_ENV
+        value: production      # secure (HTTPS-only) session cookies
+      - key: DB_PATH
+        value: /var/data/spark.db
+      - key: ADMIN_KEY
+        generateValue: true    # find it in the Render dashboard under Environment
+      - key: TURN_URL          # optional, e.g. turn:global.relay.metered.ca:443?transport=tcp
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
+    disk:
+      name: spark-data
+      mountPath: /var/data
+      sizeGB: 1

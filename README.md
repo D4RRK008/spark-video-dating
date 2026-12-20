@@ -1,0 +1,43 @@
+# Spark — 18+ live video dating (prototype)
+
+Random cam-to-cam speed dating for adults. Users are matched by gender preference and age range,
+video and audio go peer-to-peer over WebRTC, and the Node server handles only matchmaking and signaling.
+
+    npm install
+    npm start          # http://localhost:3000
+
+Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db` (set `DB_PATH` to change it).
+
+## Features
+- Accounts: sign up with email, password and date of birth (18+ enforced on the server); log in/out; delete account
+- Passwords hashed with scrypt; sessions are httpOnly cookies, and only a hash of each token is stored
+- Profiles, likes, matches, blocks and reports are saved in SQLite, so they survive restarts
+- 18+ age gate (date of birth, checked again on the server) and community rules users must accept
+- Matching on mutual gender/age preferences; recent partners and blocked users are never re-matched
+- Cameras start **hidden** with every new person (the video track is disabled before it leaves the device)
+- Text chat, mic toggle, Next and Stop
+- Like: when both people like each other, it's a match and they appear in a Matches list
+- Report & block (reasons include "looks under 18"); reports are saved to the database
+- Auto-suspend: 3 different people reporting someone (or 2 reporting "looks under 18") suspends that account until a moderator reviews it
+- Moderation API (set `ADMIN_KEY`, send it as the `x-admin-key` header):
+  `GET /admin/reports`, `POST /admin/users/:id/status` with `{"status":"active"|"suspended"|"banned"}`
+
+## Before a public launch
+- **Real age verification.** A typed birth date is not enough for an adult video site. Use an ID +
+  selfie verification provider (e.g. Yoti, Veriff, Persona). Many places (UK, EU, several US states)
+  require it by law.
+- **Moderation.** Live video needs human moderators and automated nudity/minor detection.
+  In the US, apparent CSAM must be reported to NCMEC.
+- **Explicit content.** If explicit content is allowed, US 18 U.S.C. §2257 record-keeping and
+  payment-processor rules apply. Talk to a lawyer.
+- **TURN server** (e.g. coturn) so calls connect behind strict NATs, and **HTTPS** (browsers need it for cameras).
+- **Email verification and password reset** (needs an email provider), and Postgres instead of SQLite if you run more than one server.
+
+## Deploy to Render
+1. Push this folder to a GitHub repository.
+2. In Render: **New → Blueprint**, pick the repository. It reads `render.yaml` and creates the web service with
+   a 1 GB disk for the database (the disk needs a paid plan, Starter at about $7/month; on the free plan data is wiped on each deploy).
+3. When it's live, open the `https://<name>.onrender.com` address on any computer or phone.
+   Your moderator key (`ADMIN_KEY`) is in the service's **Environment** tab.
+4. Optional but recommended: add a TURN service (e.g. Metered, Twilio or Cloudflare Calls) and set
+   `TURN_URL`, `TURN_USERNAME`, `TURN_CREDENTIAL` so calls connect on mobile data and strict Wi-Fi.

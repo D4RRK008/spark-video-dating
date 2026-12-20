@@ -143,6 +143,40 @@ if (!idCheckColumns.has('flags')) {
   db.exec(`CREATE INDEX IF NOT EXISTS idx_id_checks_hash ON id_checks(doc_hash)`);
 }
 
+// Profile photos, interests and Premium (added later)
+if (!userColumns.has('interests')) {
+  db.exec(`ALTER TABLE users ADD COLUMN interests TEXT NOT NULL DEFAULT '[]'`);   // JSON list of interest ids
+  db.exec(`ALTER TABLE users ADD COLUMN premium_until TEXT`);                      // UTC 'YYYY-MM-DD HH:MM:SS'
+  db.exec(`ALTER TABLE users ADD COLUMN photo_version INTEGER`);                   // approved photo; null = none
+  db.exec(`ALTER TABLE users ADD COLUMN photo_pending INTEGER NOT NULL DEFAULT 0`); // a new photo waits for review
+  db.exec(`ALTER TABLE users ADD COLUMN photo_flags TEXT NOT NULL DEFAULT '[]'`);
+  db.exec(`ALTER TABLE users ADD COLUMN photo_submitted_at TEXT`);
+  db.exec(`ALTER TABLE users ADD COLUMN photo_note TEXT`);                         // why the last photo was declined
+}
+
+db.exec(`
+  -- Messages between matches.
+  CREATE TABLE IF NOT EXISTS messages (
+    id          INTEGER PRIMARY KEY,
+    from_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    to_id       INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    body        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    read_at     TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_messages_pair ON messages(from_id, to_id, id);
+  CREATE INDEX IF NOT EXISTS idx_messages_unread ON messages(to_id, read_at);
+  -- Browser push subscriptions (one per device).
+  CREATE TABLE IF NOT EXISTS push_subscriptions (
+    endpoint    TEXT PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    p256dh      TEXT NOT NULL,
+    auth        TEXT NOT NULL,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
+`);
+
 // Runs fn inside a transaction: all of it happens, or none of it does.
 function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -235,7 +269,8 @@ const q = {
   addLike:      db.prepare('INSERT OR IGNORE INTO likes (liker_id, liked_id) VALUES (?, ?)'),
   likes:        db.prepare('SELECT 1 FROM likes WHERE liker_id = ? AND liked_id = ?'),
   matches: db.prepare(`
-    SELECT u.id, u.name, u.dob, u.gender, u.bio, MAX(a.created_at, b.created_at) AS matched_at
+    SELECT u.id, u.name, u.dob, u.gender, u.bio, u.interests, u.photo_version, u.premium_until,
+      MAX(a.created_at, b.created_at) AS matched_at
     FROM likes a
     JOIN likes b ON b.liker_id = a.liked_id AND b.liked_id = a.liker_id
     JOIN users u ON u.id = a.liked_id
@@ -251,6 +286,89 @@ const q = {
     FROM reports r LEFT JOIN users u ON u.id = r.reported_id
     WHERE r.resolved = ? ORDER BY r.created_at DESC LIMIT 500`),
   resolveReportsFor: db.prepare('UPDATE reports SET resolved = 1 WHERE reported_id = ?'),
+  reportById:   db.prepare('SELECT * FROM reports WHERE id = ?'),
+  reportsAgainst: db.prepare(`
+    SELECT r.*, u.name AS reporter_name FROM reports r LEFT JOIN users u ON u.id = r.reporter_id
+    WHERE r.reported_id = ? ORDER BY r.id DESC LIMIT 100`),
+  reportsMadeBy: db.prepare('SELECT COUNT(*) AS n FROM reports WHERE reporter_id = ?'),
+  // Open reports, one row per reported person, most serious first.
+  openReportGroups: db.prepare(`
+    SELECT u.id, u.name, u.email, u.status, u.photo_version,
+      COUNT(*) AS reports, COUNT(DISTINCT r.reporter_id) AS reporters,
+      SUM(r.reason = 'underage') AS underage, MAX(r.created_at) AS latest,
+      json_group_array(json_object('id', r.id, 'reason', r.reason, 'category', r.category, 'at', r.created_at,
+        'reporter', (SELECT name FROM users WHERE id = r.reporter_id), 'reporterId', r.reporter_id)) AS items
+    FROM reports r JOIN users u ON u.id = r.reported_id
+    WHERE r.resolved = 0
+    GROUP BY u.id ORDER BY underage DESC, reporters DESC, latest DESC LIMIT 200`),
+  openReportCount: db.prepare('SELECT COUNT(DISTINCT reported_id) AS n FROM reports WHERE resolved = 0'),
+
+  // admin user search
+  searchUsers:  db.prepare(`
+    SELECT id, email, name, dob, gender, status, id_check, tokens, created_at, photo_version, premium_until,
+      (SELECT COUNT(*) FROM reports WHERE reported_id = users.id) AS reports
+    FROM users WHERE email LIKE :like OR name LIKE :like OR id = :id ORDER BY id DESC LIMIT 50`),
+  recentUsers:  db.prepare(`
+    SELECT id, email, name, dob, gender, status, id_check, tokens, created_at, photo_version, premium_until,
+      (SELECT COUNT(*) FROM reports WHERE reported_id = users.id) AS reports
+    FROM users ORDER BY id DESC LIMIT 50`),
+
+  // profile photos
+  setPhotoPending: db.prepare(`UPDATE users SET photo_pending = 1, photo_flags = ?, photo_submitted_at = datetime('now'), photo_note = NULL WHERE id = ?`),
+  approvePhoto: db.prepare(`UPDATE users SET photo_pending = 0, photo_version = ?, photo_flags = '[]', photo_note = NULL WHERE id = ?`),
+  declinePhoto: db.prepare(`UPDATE users SET photo_pending = 0, photo_flags = '[]', photo_note = ? WHERE id = ?`),
+  removePhoto:  db.prepare(`UPDATE users SET photo_version = NULL, photo_pending = 0, photo_flags = '[]' WHERE id = ?`),
+  pendingPhotos: db.prepare(`SELECT id, name, email, dob, photo_flags, photo_submitted_at, photo_version FROM users
+    WHERE photo_pending = 1 ORDER BY json_array_length(photo_flags) DESC, photo_submitted_at LIMIT 200`),
+  pendingPhotoCount: db.prepare('SELECT COUNT(*) AS n FROM users WHERE photo_pending = 1'),
+
+  // interests & premium
+  setInterests: db.prepare('UPDATE users SET interests = ? WHERE id = ?'),
+  extendPremium: db.prepare(`UPDATE users SET premium_until =
+    datetime(MAX(COALESCE(premium_until, datetime('now')), datetime('now')), '+' || ? || ' days') WHERE id = ?`),
+  endPremium:   db.prepare('UPDATE users SET premium_until = NULL WHERE id = ?'),
+
+  // likes you haven't returned yet (Premium shows who; everyone sees how many)
+  likesReceived: db.prepare(`
+    SELECT u.id, u.name, u.dob, u.gender, u.bio, u.interests, u.photo_version, u.premium_until, a.created_at AS liked_at
+    FROM likes a JOIN users u ON u.id = a.liker_id
+    WHERE a.liked_id = :id AND u.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM likes b WHERE b.liker_id = :id AND b.liked_id = a.liker_id)
+      AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = :id AND k.blocked_id = u.id) OR (k.blocker_id = u.id AND k.blocked_id = :id))
+    ORDER BY a.created_at DESC LIMIT 100`),
+  likesReceivedCount: db.prepare(`
+    SELECT COUNT(*) AS n FROM likes a JOIN users u ON u.id = a.liker_id
+    WHERE a.liked_id = :id AND u.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM likes b WHERE b.liker_id = :id AND b.liked_id = a.liker_id)
+      AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = :id AND k.blocked_id = u.id) OR (k.blocker_id = u.id AND k.blocked_id = :id))`),
+  isMatch: db.prepare(`
+    SELECT 1 FROM likes a JOIN likes b ON b.liker_id = a.liked_id AND b.liked_id = a.liker_id
+    WHERE a.liker_id = :a AND a.liked_id = :b
+      AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = :a AND k.blocked_id = :b) OR (k.blocker_id = :b AND k.blocked_id = :a))`),
+
+  // messages
+  addMessage:   db.prepare('INSERT INTO messages (from_id, to_id, body) VALUES (?, ?, ?)'),
+  messagesBetween: db.prepare(`
+    SELECT id, from_id, body, created_at, read_at FROM messages
+    WHERE ((from_id = :a AND to_id = :b) OR (from_id = :b AND to_id = :a)) AND id < :before
+    ORDER BY id DESC LIMIT 50`),
+  lastMessage:  db.prepare(`
+    SELECT id, from_id, body, created_at FROM messages
+    WHERE (from_id = :a AND to_id = :b) OR (from_id = :b AND to_id = :a) ORDER BY id DESC LIMIT 1`),
+  unreadFrom:   db.prepare('SELECT COUNT(*) AS n FROM messages WHERE to_id = ? AND from_id = ? AND read_at IS NULL'),
+  markRead:     db.prepare(`UPDATE messages SET read_at = datetime('now') WHERE to_id = ? AND from_id = ? AND read_at IS NULL`),
+  unreadTotal:  db.prepare(`
+    SELECT COUNT(*) AS n FROM messages m JOIN users u ON u.id = m.from_id
+    WHERE m.to_id = :id AND m.read_at IS NULL AND u.status = 'active'
+      AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = :id AND k.blocked_id = m.from_id) OR (k.blocker_id = m.from_id AND k.blocked_id = :id))`),
+  recentMessagesFrom: db.prepare(`SELECT COUNT(*) AS n FROM messages WHERE from_id = ? AND created_at > datetime('now', '-1 hour')`),
+
+  // push notifications
+  addPushSub:   db.prepare(`INSERT INTO push_subscriptions (endpoint, user_id, p256dh, auth) VALUES (?, ?, ?, ?)
+    ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth`),
+  pushSubsFor:  db.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE user_id = ?'),
+  deletePushSub: db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?'),
+  deletePushSubFor: db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?'),
 
   setAgeCheck:  db.prepare(`UPDATE users SET age_check = ?, age_checked_at = datetime('now') WHERE id = ?`),
   logAgeCheck:  db.prepare(`INSERT INTO age_checks (user_id, outcome, estimate, real_score, live_score, detail) VALUES (?, ?, ?, ?, ?, ?)`),

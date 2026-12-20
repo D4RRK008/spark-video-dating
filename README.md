@@ -16,11 +16,54 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - Matching on mutual gender/age preferences; recent partners and blocked users are never re-matched
 - Cameras start **hidden** with every new person (the video track is disabled before it leaves the device)
 - Text chat, mic toggle, Next and Stop
-- Like: when both people like each other, it's a match and they appear in a Matches list
+- Like: when both people like each other, it's a match
 - Report & block (reasons include "looks under 18"); reports are saved to the database
 - Auto-suspend: 3 different people reporting someone (or 2 reporting "looks under 18") suspends that account until a moderator reviews it
-- Moderation API (set `ADMIN_KEY`, send it as the `x-admin-key` header):
-  `GET /admin/reports`, `POST /admin/users/:id/status` with `{"status":"active"|"suspended"|"banned"}`
+
+## Matches, messages and video calls
+- **Matches & messages** (menu): everyone you matched with, newest conversation first, with unread counts and who's online.
+  Text chat with any match; messages arrive instantly while the app is open.
+- **📹 Call** in a conversation rings the other person (incoming-call screen with Answer / Decline, for 30 seconds).
+  Calls are "Private call" video dates: cameras start hidden, tips work, explicit tip-menu items stay hidden.
+- **⋯** in a conversation: view profile, report (moderators can read the conversation), or unmatch (blocks for good).
+- Limits: messages only between matches, up to 200 an hour per person.
+
+## Profiles: photos and interests
+- **Photo:** a square photo of your face. The AI checks there is exactly one clear face (otherwise it asks for another)
+  and flags faces that look under 18. **Every photo waits for a moderator** before anyone else sees it; until then
+  the old one (if any) stays. Photos are only shown to logged-in members.
+- **Interests:** up to 5 from the list in `interests.js`. Video dating prefers people with shared interests, and the
+  chat says what you have in common.
+
+## Premium
+- Paid with tokens: **300 tokens for 30 days** (change it in `tokens.js`). It doesn't renew automatically.
+- Perks: see **who liked you** and like them back for an instant match; **skip the line** (matched before others);
+  a 👑 badge. Everyone sees how many people liked them.
+- Moderators can give or end Premium from the Users tab.
+
+## Install as an app, and notifications
+- QuickFlirt is a Progressive Web App: Android and desktop Chrome show **Install the app** in the menu; on iPhone
+  the same tile explains Safari's **Share → Add to Home Screen**.
+- **Notifications** (Account → Notifications, or the banner on the menu): new messages, matches and incoming or missed
+  calls. They never include message text. On iPhone they need iOS 16.4+ and the app installed to the Home Screen.
+- Keys are created automatically and saved next to the database (`.vapid.json` on the Render disk). To pin them,
+  set `VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` (and optionally `VAPID_SUBJECT`, a `mailto:` or `https://` contact).
+  Changing keys turns notifications off for everyone until they turn them on again.
+- The staging site has no disk, so its keys change on each deploy: turn notifications on again after deploying there.
+
+## Moderation page
+`/admin.html`, unlocked with `ADMIN_KEY` (owner accounts also get a **Moderation** tile in the menu). Tabs:
+- **ID checks**: approve, ask to retry, reject, or ban if under 18.
+- **Reports**: open reports grouped by person, most serious first, with the conversation for reports made from
+  messages. Dismiss, suspend, ban or reactivate.
+- **Photos**: approve or decline new profile photos.
+- **Users**: search by email, name or ID; see reports, tokens and Premium; suspend, ban, reactivate, adjust tokens,
+  give Premium, remove a photo.
+
+API (send the key as the `x-admin-key` header): `GET /admin/summary`, `GET /admin/reports`,
+`POST /admin/reports/:userId/dismiss`, `GET /admin/users?q=`, `GET /admin/users/:id`,
+`POST /admin/users/:id/status` with `{"status":"active"|"suspended"|"banned"}`, `POST /admin/users/:id/premium` with `{"days":30}`,
+`GET /admin/photos`, `POST /admin/photos/:userId` with `{"decision":"approve"|"reject"}`.
 
 ## Categories
 People pick a category before video dating and are only matched within it. The list is in `categories.js`

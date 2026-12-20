@@ -13,3 +13,6 @@ module.exports = {
   maxMenuItems: 10,
   maxItemTokens: 5000,
 };
+
+// Premium membership, paid for with tokens. Edit the price and length here.
+module.exports.premium = { tokens: 300, days: 30 };

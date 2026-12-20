@@ -4,6 +4,15 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>QuickFlirt — Live video dating (18+)</title>
+  <meta name="theme-color" content="#120d16" />
+  <meta name="description" content="Live video dating for adults (18+)" />
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="QuickFlirt" />
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -46,6 +55,15 @@
   <section id="profile" class="screen">
     <div class="card narrow">
       <div class="row between"><h2>Your profile</h2><button id="profile-back" class="ghost small-btn" type="button">← Menu</button></div>
+      <div class="photo-row">
+        <div id="photo-preview" class="avatar-lg"></div>
+        <div class="photo-side">
+          <label class="file-btn small"><input type="file" id="photo-file" accept="image/*" hidden /><span id="photo-file-label">📷 Add a photo</span></label>
+          <button id="photo-remove" class="linkish hidden" type="button">Remove photo</button>
+          <p id="photo-status" class="small muted"></p>
+        </div>
+      </div>
+      <p class="muted small photo-rule">A clear photo of your face. No nudity: profile photos are seen outside 18+ Explicit categories. A moderator approves it first.</p>
       <label>Display name <input id="name" maxlength="30" placeholder="First name or nickname" /></label>
       <div class="row">
         <label>I am
@@ -69,6 +87,11 @@
         <label>to <input type="number" id="maxAge" min="18" max="120" value="60" /></label>
       </div>
       <label>About you <textarea id="bio" maxlength="160" rows="2" placeholder="A line or two about you"></textarea></label>
+      <div class="stack tight">
+        <span class="field-label">Interests <span id="interest-count" class="muted"></span></span>
+        <div id="interest-chips" class="chips"></div>
+        <span class="muted small">You'll be matched with people who share them first.</span>
+      </div>
       <p class="error" id="profile-error"></p>
       <button id="save" class="primary">Save profile</button>
     </div>
@@ -86,6 +109,10 @@
       </header>
       <h1 class="hello">Hi, <span id="menu-name"></span></h1>
       <p id="menu-msg" class="menu-msg hidden"></p>
+      <div id="push-banner" class="push-banner hidden">
+        <span>🔔 Get notified about new matches, messages and calls.</span>
+        <div class="row"><button id="push-banner-on" class="primary small-btn" type="button">Turn on</button><button id="push-banner-x" class="ghost small-btn" type="button">Not now</button></div>
+      </div>
 
       <div class="hero">
         <div>
@@ -99,8 +126,12 @@
 
       <div class="tiles">
         <button class="tile" id="tile-matches" type="button">
-          <span class="tile-icon">♥</span><span class="tile-title">Matches</span>
-          <span class="tile-sub" id="tile-matches-sub">People who liked you back</span>
+          <span class="tile-icon">💬</span><span class="tile-title">Matches &amp; messages <span id="unread-badge" class="count-badge hidden"></span></span>
+          <span class="tile-sub" id="tile-matches-sub">Chat and video call your matches</span>
+        </button>
+        <button class="tile" id="tile-likes" type="button">
+          <span class="tile-icon">♥</span><span class="tile-title">Who liked you <span id="likes-badge" class="count-badge hidden"></span></span>
+          <span class="tile-sub" id="tile-likes-sub">People who liked you on a video date</span>
         </button>
         <button class="tile" id="tile-profile" type="button">
           <span class="tile-icon">✎</span><span class="tile-title">Profile</span>
@@ -110,6 +141,10 @@
           <span class="tile-icon">🪙</span><span class="tile-title">Tokens &amp; tip menu</span>
           <span class="tile-sub" id="tile-tokens-sub">Buy tokens and set up your tip menu</span>
         </button>
+        <button class="tile" id="tile-premium" type="button">
+          <span class="tile-icon">👑</span><span class="tile-title">Premium</span>
+          <span class="tile-sub" id="tile-premium-sub">See who liked you and get matched first</span>
+        </button>
         <button class="tile" id="tile-safety" type="button">
           <span class="tile-icon">🛡</span><span class="tile-title">Safety</span>
           <span class="tile-sub">Rules, tips and reporting</span>
@@ -118,9 +153,13 @@
           <span class="tile-icon">⚙</span><span class="tile-title">Account</span>
           <span class="tile-sub">Log out or delete your account</span>
         </button>
+        <button class="tile hidden" id="tile-install" type="button">
+          <span class="tile-icon">📲</span><span class="tile-title">Install the app</span>
+          <span class="tile-sub">Add QuickFlirt to your home screen</span>
+        </button>
         <a class="tile hidden" id="tile-admin" href="/admin.html">
           <span class="tile-icon">✔</span><span class="tile-title">Moderation</span>
-          <span class="tile-sub">Review ID checks</span>
+          <span class="tile-sub">ID checks, reports, photos and users</span>
         </a>
       </div>
     </div>
@@ -160,12 +199,64 @@
     </div>
   </section>
 
-  <!-- Matches -->
+  <!-- Matches & messages -->
   <section id="matches-screen" class="screen">
     <div class="card narrow">
-      <div class="row between"><h2>Your matches</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
-      <p class="muted small">When you and someone both tap Like during a video date, they show up here.</p>
-      <ul id="match-list" class="match-list"></ul>
+      <div class="row between"><h2>Matches &amp; messages</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <p class="muted small">When you and someone both tap Like during a video date, you can message and video call each other.</p>
+      <ul id="match-list" class="convo-list"></ul>
+    </div>
+  </section>
+
+  <!-- One conversation -->
+  <section id="conversation" class="screen">
+    <div class="convo">
+      <header class="convo-head">
+        <button id="convo-back" class="ghost small-btn" type="button" aria-label="Back">←</button>
+        <button id="convo-who" class="convo-who" type="button">
+          <span id="convo-avatar"></span>
+          <span class="convo-names"><strong id="convo-name"></strong><span id="convo-sub" class="muted small"></span></span>
+        </button>
+        <button id="convo-call" class="primary small-btn" type="button" title="Video call">📹 Call</button>
+        <button id="convo-more" class="ghost small-btn" type="button" aria-label="More">⋯</button>
+      </header>
+      <div id="convo-messages" class="convo-messages"></div>
+      <form id="convo-form" class="convo-form">
+        <input id="convo-input" maxlength="1000" placeholder="Message…" autocomplete="off" />
+        <button class="primary" id="convo-send">Send</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Who liked you -->
+  <section id="likes-screen" class="screen">
+    <div class="card narrow wide">
+      <div class="row between"><h2>Who liked you</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <p id="likes-intro" class="muted small"></p>
+      <div id="likes-list" class="likes-grid"></div>
+      <div id="likes-upsell" class="upsell hidden">
+        <p><strong id="likes-upsell-count"></strong></p>
+        <p class="muted small">Get Premium to see who they are and like them back. It's an instant match.</p>
+        <button id="likes-get-premium" class="primary" type="button">👑 Get Premium</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Premium -->
+  <section id="premium-screen" class="screen">
+    <div class="card narrow">
+      <div class="row between"><h2>👑 Premium</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <p id="premium-status" class="premium-status hidden"></p>
+      <ul class="perks">
+        <li><b>See who liked you</b> and like them back for an instant match</li>
+        <li><b>Skip the line:</b> you're matched before people without Premium</li>
+        <li><b>👑 badge</b> on your profile during video dates</li>
+      </ul>
+      <div class="price-line"><span id="premium-price"></span><span class="balance-chip static">🪙 <span class="bal">0</span></span></div>
+      <button id="premium-buy" class="primary big" type="button">Get Premium</button>
+      <p id="premium-msg" class="small"></p>
+      <button id="premium-tokens" class="ghost hidden" type="button">Get tokens</button>
+      <p class="muted small">Paid with tokens. It doesn't renew automatically: buy again any time to add more days.</p>
     </div>
   </section>
 
@@ -199,6 +290,7 @@
         <strong>Reporting</strong>
         <ul>
           <li>Tap <b>Report</b> during a video date. The person is disconnected and can never be matched with you again.</li>
+          <li>In a conversation, tap <b>⋯</b> to report or unmatch someone. Unmatching removes them from your matches for good.</li>
           <li>Moderators review every report. Repeated reports suspend an account automatically.</li>
         </ul>
       </div>
@@ -213,6 +305,9 @@
       <div class="kv"><span class="muted">ID check</span><span id="acct-id"></span></div>
       <div class="kv"><span class="muted">Age check</span><span id="acct-age"></span></div>
       <div class="kv"><span class="muted">Status</span><span id="acct-status"></span></div>
+      <div class="kv"><span class="muted">Premium</span><span id="acct-premium"></span></div>
+      <div class="kv"><span class="muted">Notifications</span><span><span id="acct-push"></span> <button id="acct-push-btn" class="ghost small-btn hidden" type="button"></button></span></div>
+      <button id="acct-push-test" class="linkish hidden" type="button">Send a test notification</button>
       <button id="logout" class="ghost" type="button">Log out</button>
       <button id="delete-account" class="linkish" type="button">Delete account</button>
     </div>
@@ -281,7 +376,8 @@
             <p id="status-text">Looking for someone…</p>
           </div>
           <div id="partner-card" class="partner-card hidden">
-            <strong id="p-name"></strong>, <span id="p-age"></span>
+            <div class="p-top"><span id="p-avatar"></span><span><strong id="p-name"></strong>, <span id="p-age"></span> <span id="p-premium" class="hidden" title="Premium">👑</span></span></div>
+            <div id="p-interests" class="chips mini"></div>
             <div id="p-bio" class="muted small"></div>
             <div id="p-cam" class="small badge">Camera hidden</div>
             <div id="p-tipmenu" class="small badge tipmenu-badge hidden">🪙 Has a tip menu</div>
@@ -300,6 +396,7 @@
         <button id="like-btn" class="like" disabled>♥ Like</button>
         <button id="tip-btn" class="tip" disabled>🪙 Tip</button>
         <button id="next-btn" class="primary">Next</button>
+        <button id="end-call-btn" class="danger hidden">End call</button>
         <button id="report-btn" class="danger" disabled>Report</button>
         <button id="stop-btn" class="ghost">Stop</button>
         <button id="menu-btn" class="ghost">Menu</button>
@@ -332,6 +429,55 @@
         <button value="cancel" class="ghost">Cancel</button>
         <button value="submit" class="danger">Report &amp; block</button>
       </div>
+    </form>
+  </dialog>
+
+  <!-- Incoming call -->
+  <dialog id="call-dialog" class="call-dialog">
+    <form method="dialog">
+      <div id="call-avatar" class="call-avatar"></div>
+      <h3 id="call-title"></h3>
+      <p class="muted small">Video call · your camera starts hidden</p>
+      <div class="row call-buttons">
+        <button value="decline" class="danger">Decline</button>
+        <button value="accept" class="primary">Answer</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Someone's profile -->
+  <dialog id="profile-dialog">
+    <form method="dialog">
+      <div id="pd-photo" class="pd-photo"></div>
+      <h3 id="pd-name"></h3>
+      <p id="pd-bio" class="muted"></p>
+      <div id="pd-interests" class="chips"></div>
+      <div class="row end"><button value="close" class="ghost">Close</button></div>
+    </form>
+  </dialog>
+
+  <!-- Conversation options -->
+  <dialog id="convo-menu">
+    <form method="dialog" class="stack">
+      <h3 id="convo-menu-title"></h3>
+      <button value="profile" class="ghost">View profile</button>
+      <button value="report" class="ghost">Report</button>
+      <button value="unmatch" class="danger">Unmatch</button>
+      <button value="cancel" class="linkish">Cancel</button>
+    </form>
+  </dialog>
+
+  <!-- Install on iPhone -->
+  <dialog id="install-dialog">
+    <form method="dialog">
+      <h3>Install QuickFlirt</h3>
+      <ol class="install-steps">
+        <li>Open this page in <b>Safari</b>.</li>
+        <li>Tap the <b>Share</b> button <span class="ios-share">⬆︎</span> at the bottom of the screen.</li>
+        <li>Scroll down and tap <b>Add to Home Screen</b>, then <b>Add</b>.</li>
+      </ol>
+      <p class="muted small">Then open QuickFlirt from your Home Screen. Notifications on iPhone only work from there.</p>
+      <div class="row end"><button value="close" class="primary">Got it</button></div>
     </form>
   </dialog>
 

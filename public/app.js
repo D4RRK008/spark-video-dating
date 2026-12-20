@@ -25,6 +25,13 @@ let category = null;          // the category picked for this session
 let explicitConsent = false;  // confirmed the explicit-category checklist this session
 let partnerTipMenu = [];      // the current partner's tip menu
 let tokenInfo = null;         // packages, payment mode and limits from /api/tokens
+let options = { interests: [], maxInterests: 5, premium: { tokens: 300, days: 30 } };
+let inbox = null;             // always-on connection for messages, matches and calls
+let callMode = null;          // { role: 'caller'|'callee', partnerId, partner, callId, sent }
+let convo = null;             // the open conversation: { id, partner, oldest, more }
+let reportTarget = null;      // null = the current video partner, or a user id from a conversation
+let pendingIncoming = null;   // { callId, from } shown in the incoming-call dialog
+fetch('/api/options').then(r => r.json()).then(o => { options = o; }).catch(() => {});
 
 // ---- Utilities ---------------------------------------------------------------
 function show(screen) {
@@ -57,6 +64,55 @@ async function api(method, url, body) {
   return data;
 }
 
+const interestById = id => options.interests.find(i => i.id === id);
+const sqlDate = s => new Date(String(s).replace(' ', 'T') + 'Z');
+
+function timeAgo(s) {
+  const d = sqlDate(s), secs = (Date.now() - d) / 1000;
+  if (secs < 60) return 'now';
+  if (secs < 3600) return `${Math.floor(secs / 60)}m`;
+  if (secs < 86400) return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (secs < 6 * 86400) return d.toLocaleDateString([], { weekday: 'short' });
+  return d.toLocaleDateString([], { month: 'short', day: 'numeric' });
+}
+
+// A round photo, or the first letter of their name.
+function avatar(p, cls = 'av') {
+  const el = document.createElement('span');
+  el.className = cls;
+  if (p?.photo) {
+    const img = document.createElement('img');
+    img.src = p.photo; img.alt = ''; img.loading = 'lazy';
+    el.appendChild(img);
+  } else {
+    el.classList.add('letter');
+    el.textContent = (p?.name || '?').trim().charAt(0).toUpperCase();
+  }
+  return el;
+}
+
+function interestChips(ids, container, shared = []) {
+  container.innerHTML = '';
+  for (const id of ids || []) {
+    const i = interestById(id);
+    if (!i) continue;
+    const c = document.createElement('span');
+    c.className = 'chip' + (shared.includes(id) ? ' on' : '');
+    c.textContent = `${i.icon} ${i.name}`;
+    container.appendChild(c);
+  }
+}
+
+function showProfileDialog(p) {
+  const ph = $('pd-photo');
+  ph.innerHTML = '';
+  ph.appendChild(avatar(p, 'av xl'));
+  $('pd-name').textContent = `${p.name}, ${p.age}${p.premium ? ' 👑' : ''}`;
+  $('pd-bio').textContent = p.bio || '';
+  interestChips(p.interests, $('pd-interests'));
+  $('profile-dialog').showModal();
+}
+
 function ageOf(value) {
   const d = new Date(value), now = new Date();
   let a = now.getFullYear() - d.getFullYear();
@@ -67,13 +123,153 @@ function ageOf(value) {
 
 // ---- Startup: are we already logged in? -------------------------------------
 (async function init() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try {
     me = await api('GET', '/api/me');
-    goHome();
+    afterLogin();
   } catch {
     show('auth');
   }
 })();
+
+// Logged in: open the always-on connection, then follow any link from a notification.
+function afterLogin() {
+  connectInbox();
+  syncPushSubscription();
+  if (!handleDeepLink(location.href)) goHome();
+  history.replaceState(null, '', '/');
+}
+
+// ?chat=<userId> opens a conversation. ?answer=<callId> waits for the call (the inbox re-sends it).
+function handleDeepLink(href) {
+  const u = new URL(href, location.origin);
+  const chat = Number(u.searchParams.get('chat'));
+  if (chat && me?.profileComplete) { openConversation(chat); return true; }
+  return false;
+}
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (e.data?.type === 'open' && me) handleDeepLink(e.data.url);
+});
+
+// ---- Inbox: messages, new matches and incoming calls --------------------------
+function connectInbox() {
+  if (inbox) inbox.disconnect();
+  inbox = io('/inbox', { auth: { visible: !document.hidden } });
+  inbox.on('message', m => {
+    if (convo && convo.id === m.from.id && $('conversation').classList.contains('active')) {
+      addConvoMsg({ ...m, mine: false });
+      api('POST', `/api/messages/${m.from.id}/read`).catch(() => {});
+    } else {
+      toast(`💬 ${m.from.name}: ${m.text.slice(0, 60)}`);
+      refreshBadges();
+      if ($('matches-screen').classList.contains('active')) openMatches(true);
+    }
+  });
+  inbox.on('match', p => {
+    toast(`It's a match with ${p.name}! ♥`);
+    refreshBadges();
+  });
+  inbox.on('unread-changed', refreshBadges);
+  inbox.on('incoming-call', showIncomingCall);
+  inbox.on('call-cancelled', ({ callId, reason }) => {
+    if (pendingIncoming?.callId !== callId) return;
+    const name = pendingIncoming.from.name;
+    pendingIncoming = null;
+    if ($('call-dialog').open) $('call-dialog').close('gone');
+    if (reason !== 'answered') toast(`Missed video call from ${name}`);
+  });
+  inbox.on('connect_error', () => {});
+}
+document.addEventListener('visibilitychange', () => inbox?.emit('visible', !document.hidden));
+
+async function refreshBadges() {
+  try {
+    const s = await api('GET', '/api/summary');
+    const setBadge = (el, n) => { el.textContent = n > 99 ? '99+' : n; el.classList.toggle('hidden', !n); };
+    setBadge($('unread-badge'), s.unread);
+    setBadge($('likes-badge'), s.likes);
+    $('tile-matches-sub').textContent = s.unread ? `${s.unread} unread ${s.unread === 1 ? 'message' : 'messages'}`
+      : s.matches ? `${s.matches} ${s.matches === 1 ? 'match' : 'matches'}` : 'Chat and video call your matches';
+    $('tile-likes-sub').textContent = s.likes ? `${s.likes} ${s.likes === 1 ? 'person likes' : 'people like'} you` : 'People who liked you on a video date';
+  } catch {}
+}
+
+// ---- Install as an app --------------------------------------------------------------
+let installPrompt = null;
+const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; updateInstallTile(); });
+window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallTile(); toast('QuickFlirt installed ✓'); });
+function updateInstallTile() { $('tile-install').classList.toggle('hidden', isStandalone() || !(installPrompt || isIOS)); }
+$('tile-install').onclick = async () => {
+  if (installPrompt) { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; updateInstallTile(); }
+  else $('install-dialog').showModal();
+};
+
+// ---- Notifications (Web Push) -----------------------------------------------------
+const pushSupported = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+function b64ToBytes(b64) {
+  const s = atob((b64 + '='.repeat((4 - b64.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(s, c => c.charCodeAt(0));
+}
+async function currentSub() {
+  if (!pushSupported()) return null;
+  const reg = await navigator.serviceWorker.ready;
+  return reg.pushManager.getSubscription();
+}
+// 'on' | 'off' | 'blocked' | 'needs-install' | 'unsupported'
+async function pushState() {
+  if (!pushSupported()) return isIOS && !isStandalone() ? 'needs-install' : 'unsupported';
+  if (Notification.permission === 'denied') return 'blocked';
+  return (await currentSub()) && Notification.permission === 'granted' ? 'on' : 'off';
+}
+async function enablePush() {
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error(perm === 'denied' ? 'Notifications are blocked. Allow them in your browser or phone settings.' : 'Notifications were not turned on.');
+  const { key } = await api('GET', '/api/push/key');
+  const reg = await navigator.serviceWorker.ready;
+  let sub = await reg.pushManager.getSubscription();
+  const keyNow = b64ToBytes(key);
+  const same = sub?.options?.applicationServerKey && new Uint8Array(sub.options.applicationServerKey).every((b, i) => b === keyNow[i]);
+  if (sub && !same) { await sub.unsubscribe(); sub = null; }
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: keyNow });
+  await api('POST', '/api/push/subscribe', sub.toJSON());
+}
+async function disablePush() {
+  const sub = await currentSub();
+  if (sub) { await api('POST', '/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {}); await sub.unsubscribe(); }
+}
+// This device's subscription follows whoever is logged in.
+async function syncPushSubscription() {
+  try {
+    const sub = await currentSub();
+    if (sub && Notification.permission === 'granted') await api('POST', '/api/push/subscribe', sub.toJSON());
+  } catch {}
+}
+async function updatePushBanner() {
+  const st = await pushState().catch(() => 'unsupported');
+  $('push-banner').classList.toggle('hidden', st !== 'off' || !!localStorage.getItem('spark-push-dismissed'));
+}
+$('push-banner-on').onclick = async () => {
+  try { await enablePush(); toast('Notifications on ✓'); } catch (ex) { toast(ex.message); }
+  updatePushBanner();
+};
+$('push-banner-x').onclick = () => { localStorage.setItem('spark-push-dismissed', '1'); updatePushBanner(); };
+
+async function renderAccountPush() {
+  const st = await pushState().catch(() => 'unsupported');
+  const label = { on: 'On', off: 'Off', blocked: 'Blocked in settings', 'needs-install': 'Install the app first', unsupported: 'Not supported here' };
+  $('acct-push').textContent = label[st];
+  $('acct-push-btn').classList.toggle('hidden', !['on', 'off', 'needs-install'].includes(st));
+  $('acct-push-btn').textContent = st === 'on' ? 'Turn off' : st === 'needs-install' ? 'How?' : 'Turn on';
+  $('acct-push-test').classList.toggle('hidden', st !== 'on');
+  $('acct-push-btn').onclick = async () => {
+    if (st === 'needs-install') return $('install-dialog').showModal();
+    try { if (st === 'on') await disablePush(); else { await enablePush(); toast('Notifications on ✓'); } } catch (ex) { toast(ex.message); }
+    renderAccountPush();
+  };
+}
+$('acct-push-test').onclick = async () => { await api('POST', '/api/push/test').catch(() => {}); toast('Sent. It should appear in a few seconds.'); };
 
 // ---- 1. Sign up / log in -------------------------------------------------
 let mode = 'signup';
@@ -109,7 +305,7 @@ $('auth-form').onsubmit = async e => {
       me = await api('POST', '/api/login', { email, password });
     }
     $('password').value = '';
-    goHome();
+    afterLogin();
   } catch (ex) {
     err.textContent = ex.message;
   }
@@ -126,6 +322,7 @@ const ID_LABEL = { verified: 'Verified ✓', none: 'Not done yet', pending: 'Bei
 const AGE_LABEL = { passed: 'Passed ✓', none: 'Not done yet', review: 'Waiting for a moderator', failed: 'Not passed', 'not-required': 'Not required' };
 
 function openMenu(message) {
+  callMode = null;
   leaveVideo();
   setBalance(me.tokens ?? 0);
   $('tile-admin').classList.toggle('hidden', !me.isAdmin);
@@ -147,17 +344,20 @@ function openMenu(message) {
 
   $('menu-msg').textContent = message || '';
   $('menu-msg').classList.toggle('hidden', !message);
+  $('tile-premium-sub').textContent = me.premium
+    ? `Active until ${sqlDate(me.premiumUntil).toLocaleDateString()}` : 'See who liked you and get matched first';
+  updateInstallTile();
+  updatePushBanner();
   show('menu');
   refreshMenu();
+  refreshBadges();
 }
 
 async function refreshMenu() {
   try {
-    const [stats, matches] = await Promise.all([api('GET', '/api/stats'), api('GET', '/api/matches')]);
+    const stats = await api('GET', '/api/stats');
     $('online-count').textContent = stats.online === 0 ? 'Be the first one in'
       : stats.online === 1 ? '1 person video dating now' : `${stats.online} people video dating now`;
-    $('tile-matches-sub').textContent = matches.length
-      ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}` : 'People who liked you back';
   } catch (ex) {
     if (ex.status === 401) { me = null; setMode('login'); show('auth'); }
   }
@@ -165,7 +365,9 @@ async function refreshMenu() {
 
 $('start-btn').onclick = openCategories;
 $('tile-profile').onclick = () => openProfile();
-$('tile-matches').onclick = openMatches;
+$('tile-matches').onclick = () => openMatches();
+$('tile-likes').onclick = openLikes;
+$('tile-premium').onclick = openPremium;
 $('tile-safety').onclick = () => show('safety');
 $('tile-account').onclick = openAccount;
 $('tile-tokens').onclick = openTokens;
@@ -174,40 +376,228 @@ $('menu-account').onclick = openAccount;
 $('profile-back').onclick = () => (me.profileComplete ? openMenu() : null);
 document.querySelectorAll('.to-menu').forEach(b => (b.onclick = () => openMenu()));
 
-async function openMatches() {
+async function openMatches(quiet = false) {
   show('matches-screen');
   const ul = $('match-list');
-  ul.innerHTML = '<li class="muted small">Loading…</li>';
+  if (!quiet) ul.innerHTML = '<li class="muted small">Loading…</li>';
   try {
-    const list = await api('GET', '/api/matches');
+    const list = await api('GET', '/api/conversations');
     ul.innerHTML = '';
     if (!list.length) {
-      ul.innerHTML = '<li class="muted small">No matches yet. Start video dating and tap ♥ Like on someone you click with.</li>';
+      ul.innerHTML = '<li class="muted small empty">No matches yet. Start video dating and tap ♥ Like on someone you click with. If they like you too, they show up here.</li>';
       return;
     }
     for (const m of list) {
       const li = document.createElement('li');
-      const when = document.createElement('span');
-      when.className = 'when';
-      when.textContent = new Date(m.matchedAt.replace(' ', 'T') + 'Z').toLocaleDateString();
+      li.className = 'convo-item' + (m.unread ? ' unread' : '');
+      const av = avatar(m);
+      if (m.online) av.classList.add('online');
+      const mid = document.createElement('div');
+      mid.className = 'convo-mid';
       const name = document.createElement('strong');
-      name.textContent = `♥ ${m.name}, ${m.age}`;
-      const bio = document.createElement('div');
-      bio.className = 'muted small';
-      bio.textContent = m.bio || '';
-      li.append(when, name, bio);
+      name.textContent = `${m.name}, ${m.age}${m.premium ? ' 👑' : ''}`;
+      const last = document.createElement('span');
+      last.className = 'muted small last';
+      last.textContent = m.last ? (m.last.mine ? 'You: ' : '') + m.last.text : 'New match! Say hi 👋';
+      mid.append(name, last);
+      const right = document.createElement('div');
+      right.className = 'convo-right';
+      const when = document.createElement('span');
+      when.className = 'muted small';
+      when.textContent = timeAgo(m.last?.at || m.matchedAt);
+      right.append(when);
+      if (m.unread) { const b = document.createElement('span'); b.className = 'count-badge'; b.textContent = m.unread; right.append(b); }
+      li.append(av, mid, right);
+      li.onclick = () => openConversation(m.id);
       ul.appendChild(li);
     }
   } catch {
-    ul.innerHTML = '<li class="muted small">Could not load matches.</li>';
+    ul.innerHTML = '<li class="muted small">Could not load your matches.</li>';
   }
 }
+
+// ---- Conversation -------------------------------------------------------------
+function addConvoMsg(m, prepend = false) {
+  const box = $('convo-messages');
+  const div = document.createElement('div');
+  div.className = 'cmsg ' + (m.mine ? 'me' : 'them');
+  div.textContent = m.text;
+  const t = document.createElement('span');
+  t.className = 'cmsg-time';
+  t.textContent = timeAgo(m.at);
+  div.appendChild(t);
+  if (prepend) box.insertBefore(div, box.querySelector('.cmsg'));
+  else { box.appendChild(div); box.scrollTop = box.scrollHeight; }
+  box.querySelector('.convo-empty')?.remove();
+}
+
+async function openConversation(id) {
+  convo = { id, partner: null, oldest: null, more: false };
+  show('conversation');
+  $('convo-messages').innerHTML = '<p class="muted small center">Loading…</p>';
+  $('convo-name').textContent = '';
+  $('convo-sub').textContent = '';
+  $('convo-avatar').innerHTML = '';
+  try {
+    const r = await api('GET', `/api/messages/${id}`);
+    if (convo?.id !== id) return;
+    convo.partner = r.partner;
+    convo.more = r.more;
+    convo.oldest = r.messages[0]?.id ?? null;
+    $('convo-avatar').appendChild(avatar(r.partner));
+    $('convo-name').textContent = `${r.partner.name}, ${r.partner.age}${r.partner.premium ? ' 👑' : ''}`;
+    $('convo-sub').textContent = r.partner.online ? 'Online' : '';
+    const box = $('convo-messages');
+    box.innerHTML = '';
+    if (r.more) {
+      const more = document.createElement('button');
+      more.type = 'button'; more.className = 'linkish center'; more.textContent = 'Load earlier messages';
+      more.onclick = loadOlder;
+      box.appendChild(more);
+    }
+    if (!r.messages.length) box.innerHTML += `<p class="muted small center convo-empty">You matched with ${r.partner.name}. Say hi, or tap 📹 Call to video call.</p>`;
+    r.messages.forEach(m => addConvoMsg(m));
+    refreshBadges();
+    if (!matchMedia('(pointer: coarse)').matches) $('convo-input').focus();
+  } catch (ex) {
+    $('convo-messages').innerHTML = '';
+    toast(ex.message);
+    openMatches();
+  }
+}
+
+async function loadOlder() {
+  if (!convo?.more) return;
+  const r = await api('GET', `/api/messages/${convo.id}?before=${convo.oldest}`).catch(() => null);
+  if (!r) return;
+  convo.more = r.more;
+  if (r.messages.length) convo.oldest = r.messages[0].id;
+  r.messages.slice().reverse().forEach(m => addConvoMsg(m, true));
+  if (!r.more) $('convo-messages').querySelector('.linkish')?.remove();
+}
+
+$('convo-form').onsubmit = async e => {
+  e.preventDefault();
+  const text = $('convo-input').value.trim();
+  if (!text || !convo) return;
+  $('convo-input').value = '';
+  try {
+    addConvoMsg(await api('POST', `/api/messages/${convo.id}`, { text }));
+  } catch (ex) {
+    $('convo-input').value = text;
+    toast(ex.message);
+  }
+};
+$('convo-back').onclick = () => { convo = null; openMatches(); };
+$('convo-who').onclick = () => convo?.partner && showProfileDialog(convo.partner);
+$('convo-call').onclick = () => convo?.partner && startCall(convo.partner);
+$('convo-more').onclick = () => {
+  if (!convo?.partner) return;
+  $('convo-menu-title').textContent = convo.partner.name;
+  $('convo-menu').showModal();
+};
+$('convo-menu').addEventListener('close', async () => {
+  const v = $('convo-menu').returnValue;
+  if (!convo?.partner) return;
+  if (v === 'profile') showProfileDialog(convo.partner);
+  if (v === 'report') { reportTarget = convo.partner.id; openReport(false); }
+  if (v === 'unmatch') {
+    if (!confirm(`Unmatch ${convo.partner.name}? You won't be able to message or meet each other again.`)) return;
+    await api('POST', `/api/matches/${convo.partner.id}/unmatch`).catch(() => {});
+    toast(`Unmatched ${convo.partner.name}`);
+    convo = null;
+    openMatches();
+  }
+});
+
+// ---- Who liked you -----------------------------------------------------------------
+async function openLikes() {
+  show('likes-screen');
+  const list = $('likes-list');
+  list.innerHTML = '<p class="muted small">Loading…</p>';
+  $('likes-upsell').classList.add('hidden');
+  let r;
+  try { r = await api('GET', '/api/likes'); } catch { list.innerHTML = '<p class="muted small">Could not load likes.</p>'; return; }
+  list.innerHTML = '';
+  $('likes-intro').textContent = r.count
+    ? `${r.count} ${r.count === 1 ? 'person' : 'people'} liked you on a video date. Like them back for an instant match.`
+    : "Nobody new yet. When someone taps ♥ Like on a video date with you, they'll show up here.";
+  if (!r.premium) {
+    if (r.count) {
+      $('likes-upsell-count').textContent = `${r.count} ${r.count === 1 ? 'person likes' : 'people like'} you`;
+      $('likes-upsell').classList.remove('hidden');
+      for (let i = 0; i < Math.min(r.count, 6); i++) {
+        const c = document.createElement('div'); c.className = 'like-card blurred';
+        c.innerHTML = '<span class="av xl letter">?</span><strong>Someone</strong>';
+        list.appendChild(c);
+      }
+    }
+    return;
+  }
+  for (const p of r.people) {
+    const c = document.createElement('div');
+    c.className = 'like-card';
+    const name = document.createElement('strong');
+    name.textContent = `${p.name}, ${p.age}`;
+    const chips = document.createElement('div'); chips.className = 'chips mini';
+    interestChips(p.interests.slice(0, 3), chips);
+    const b = document.createElement('button');
+    b.type = 'button'; b.className = 'like small-btn'; b.textContent = '♥ Like back';
+    b.onclick = async () => {
+      b.disabled = true;
+      try {
+        await api('POST', `/api/likes/${p.id}`);
+        toast(`It's a match with ${p.name}! ♥`);
+        c.remove();
+        refreshBadges();
+      } catch (ex) { toast(ex.message); b.disabled = false; }
+    };
+    const av = avatar(p, 'av xl');
+    av.onclick = () => showProfileDialog(p);
+    c.append(av, name, chips, b);
+    list.appendChild(c);
+  }
+}
+$('likes-get-premium').onclick = openPremium;
+
+// ---- Premium ------------------------------------------------------------------------
+async function openPremium() {
+  show('premium-screen');
+  $('premium-msg').textContent = '';
+  $('premium-tokens').classList.add('hidden');
+  try { me = await api('GET', '/api/me'); } catch {}
+  setBalance(me.tokens ?? 0);
+  const { tokens, days } = options.premium;
+  $('premium-price').textContent = `🪙 ${tokens} tokens for ${days} days`;
+  $('premium-status').classList.toggle('hidden', !me.premium);
+  $('premium-status').textContent = me.premium ? `👑 You're Premium until ${sqlDate(me.premiumUntil).toLocaleDateString()}.` : '';
+  $('premium-buy').textContent = me.premium ? `Add ${days} more days` : 'Get Premium';
+}
+$('premium-buy').onclick = async () => {
+  const btn = $('premium-buy');
+  btn.disabled = true;
+  $('premium-msg').className = 'small';
+  $('premium-msg').textContent = '';
+  try {
+    me = await api('POST', '/api/premium');
+    setBalance(me.tokens);
+    toast("👑 You're Premium!");
+    openPremium();
+  } catch (ex) {
+    $('premium-msg').className = 'small err-text';
+    $('premium-msg').textContent = ex.message;
+    $('premium-tokens').classList.toggle('hidden', ex.status !== 400);
+  } finally { btn.disabled = false; }
+};
+$('premium-tokens').onclick = openTokens;
 
 function openAccount() {
   $('acct-email').textContent = me.email;
   $('acct-age').textContent = AGE_LABEL[me.ageCheck] || me.ageCheck;
   $('acct-id').textContent = ID_LABEL[me.idCheck] || me.idCheck;
   $('acct-status').textContent = me.status === 'active' ? 'Active' : me.status[0].toUpperCase() + me.status.slice(1);
+  $('acct-premium').textContent = me.premium ? `Until ${sqlDate(me.premiumUntil).toLocaleDateString()}` : 'No';
+  renderAccountPush();
   show('account');
 }
 
@@ -337,6 +727,7 @@ async function renderHistory(history) {
     what.textContent = h.kind === 'purchase' ? 'Bought tokens'
       : h.kind === 'tip_sent' ? `Tip to ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
       : h.kind === 'tip_received' ? `Tip from ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
+      : h.kind === 'premium' ? `👑 ${h.note || 'Premium'}`
       : h.note || 'Adjustment';
     const amt = document.createElement('span');
     amt.className = h.amount > 0 ? 'plus' : 'minus';
@@ -400,6 +791,7 @@ function sendTip(payload, amount, label) {
 
 // ---- Category picker ------------------------------------------------------------
 async function openCategories() {
+  callMode = null;
   show('categories');
   const list = $('category-list');
   list.innerHTML = '<p class="muted small">Loading…</p>';
@@ -448,9 +840,52 @@ $('explicit-dialog').addEventListener('change', () => {
   $('explicit-enter').disabled = ![...$('explicit-dialog').querySelectorAll('.consent')].every(x => x.checked);
 });
 
+// ---- Video calls with matches ------------------------------------------------------
+function startCall(partner) {
+  leaveVideo();
+  callMode = { role: 'caller', partnerId: partner.id, partner, sent: false };
+  startDating();
+}
+
+function showIncomingCall({ callId, from }) {
+  if (callMode?.callId === callId) return;
+  pendingIncoming = { callId, from };
+  const box = $('call-avatar');
+  box.innerHTML = '';
+  box.appendChild(avatar(from, 'av xl'));
+  $('call-title').textContent = `${from.name} is video calling you`;
+  if ($('call-dialog').open) $('call-dialog').close('replaced');
+  $('call-dialog').returnValue = '';
+  $('call-dialog').showModal();
+  navigator.vibrate?.([300, 200, 300, 200, 300]);
+}
+$('call-dialog').addEventListener('close', () => {
+  const v = $('call-dialog').returnValue;
+  const call = pendingIncoming;
+  if (!call || (v !== 'accept' && v !== 'decline')) return;
+  pendingIncoming = null;
+  if (v === 'decline') return inbox?.emit('decline-call', call.callId);
+  leaveVideo();
+  callMode = { role: 'callee', callId: call.callId, partnerId: call.from.id, partner: call.from, sent: false };
+  startDating();
+});
+
+// The call is over: back to the conversation.
+function endCallView(message) {
+  const id = callMode?.partnerId;
+  callMode = null;
+  leaveVideo();
+  if (message) toast(message);
+  if (id) openConversation(id); else openMenu();
+}
+$('end-call-btn').onclick = () => {
+  socket?.emit('stop');
+  endCallView(inMatch ? 'Call ended.' : 'Call cancelled.');
+};
+
 // Camera -> (age check if needed) -> video
 async function startDating() {
-  if (!category) return openCategories();
+  if (!category && !callMode) return openCategories();
   try { me = await api('GET', '/api/me'); } catch (ex) { if (ex.status === 401) { setMode('login'); return show('auth'); } }
   if (me.status !== 'active') return openMenu('Your account is suspended while our team reviews reports.');
   if (!localStream) {
@@ -593,8 +1028,84 @@ function openProfile() {
   $('bio').value = me.bio || '';
   $('profile-error').textContent = me.status === 'suspended'
     ? 'Your account is suspended while our team reviews reports.' : '';
+  pickedInterests = new Set(me.interests || []);
+  renderInterestChips();
+  renderPhoto();
   show('profile');
 }
+
+// Interests
+let pickedInterests = new Set();
+function renderInterestChips() {
+  const box = $('interest-chips');
+  box.innerHTML = '';
+  for (const i of options.interests) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'chip pick' + (pickedInterests.has(i.id) ? ' on' : '');
+    b.textContent = `${i.icon} ${i.name}`;
+    b.onclick = () => {
+      if (pickedInterests.has(i.id)) pickedInterests.delete(i.id);
+      else if (pickedInterests.size >= options.maxInterests) return toast(`Pick up to ${options.maxInterests}.`);
+      else pickedInterests.add(i.id);
+      renderInterestChips();
+    };
+    box.appendChild(b);
+  }
+  $('interest-count').textContent = `(${pickedInterests.size}/${options.maxInterests})`;
+}
+
+// Profile photo
+function renderPhoto(localUrl) {
+  const box = $('photo-preview');
+  box.innerHTML = '';
+  const src = localUrl || (me.photoPending ? `/api/photo/pending?t=${Date.now()}` : me.photo);
+  if (src) { const img = document.createElement('img'); img.src = src; img.alt = 'Your photo'; box.appendChild(img); box.classList.remove('letter'); }
+  else { box.textContent = (me.name || '?').trim().charAt(0).toUpperCase(); box.classList.add('letter'); }
+  box.classList.toggle('pending', !!me.photoPending);
+  $('photo-file-label').textContent = me.photo || me.photoPending ? '📷 Change photo' : '📷 Add a photo';
+  $('photo-remove').classList.toggle('hidden', !(me.photo || me.photoPending));
+  const st = $('photo-status');
+  st.className = 'small ' + (me.photoPending ? 'wait-text' : me.photoNote ? 'err-text' : 'muted');
+  st.textContent = me.photoPending ? 'Waiting for a moderator. Only you can see it until then.'
+    : me.photoNote ? me.photoNote : me.photo ? 'Approved ✓' : 'Profiles with a photo get more likes.';
+}
+
+// Crop the middle square of any image to a 640px JPEG.
+async function squareJpeg(file) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const side = Math.min(bmp.width, bmp.height);
+  const out = Math.min(640, side);
+  const c = document.createElement('canvas');
+  c.width = c.height = out;
+  c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, out, out);
+  return new Promise(resolve => c.toBlob(resolve, 'image/jpeg', 0.9));
+}
+
+$('photo-file').onchange = async () => {
+  const f = $('photo-file').files[0];
+  $('photo-file').value = '';
+  if (!f) return;
+  const st = $('photo-status');
+  st.className = 'small muted';
+  st.textContent = 'Checking your photo…';
+  try {
+    const jpg = await squareJpeg(f);
+    const res = await fetch('/api/photo', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: jpg });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Upload failed. Please try again.');
+    if (data.status === 'retry') { st.className = 'small err-text'; st.textContent = data.message; return; }
+    me = data.me;
+    renderPhoto(URL.createObjectURL(jpg));
+  } catch (ex) {
+    st.className = 'small err-text';
+    st.textContent = ex.message === 'The source image could not be decoded.' ? "That photo couldn't be opened. Try another one." : ex.message;
+  }
+};
+$('photo-remove').onclick = async () => {
+  if (!confirm('Remove your profile photo?')) return;
+  try { me = await api('DELETE', '/api/photo'); renderPhoto(); } catch (ex) { toast(ex.message); }
+};
 
 $('save').onclick = async () => {
   $('profile-error').textContent = '';
@@ -602,6 +1113,7 @@ $('save').onclick = async () => {
     me = await api('PUT', '/api/profile', {
       name: $('name').value, gender: $('gender').value, seeking: $('seeking').value,
       minAge: $('minAge').value, maxAge: $('maxAge').value, bio: $('bio').value,
+      interests: [...pickedInterests],
     });
   } catch (ex) {
     if (ex.status === 401) return show('auth');
@@ -613,10 +1125,14 @@ $('save').onclick = async () => {
 
 function startVideo() {
   setCamera(false);
-  $('cat-chip').textContent = `${category.icon} ${category.name}`;
-  $('cat-chip').classList.toggle('explicit', !!category.explicit);
+  const c = callMode ? { icon: '📞', name: 'Private call', explicit: false } : category;
+  $('cat-chip').textContent = `${c.icon} ${c.name}`;
+  $('cat-chip').classList.toggle('explicit', !!c.explicit);
   $('cat-chip').classList.remove('hidden');
-  $('reason-sfw').classList.toggle('hidden', !!category.explicit);
+  $('reason-sfw').classList.toggle('hidden', !!c.explicit);
+  ['next-btn', 'stop-btn', 'like-btn'].forEach(id => $(id).classList.toggle('hidden', !!callMode));
+  $('end-call-btn').classList.toggle('hidden', !callMode);
+  $('end-call-btn').textContent = 'Cancel call';
   show('chat');
   loadMatches();
   connect();
@@ -688,10 +1204,15 @@ $('take-selfie').onclick = async () => {
   }
 };
 
-$('age-back').onclick = () => openMenu();
+$('age-back').onclick = () => { callMode = null; openMenu(); };
 
 $('logout').onclick = async () => {
+  // Stop this device's notifications for this account before logging out.
+  const sub = await currentSub().catch(() => null);
+  if (sub) await api('POST', '/api/push/unsubscribe', { endpoint: sub.endpoint }).catch(() => {});
   await api('POST', '/api/logout').catch(() => {});
+  inbox?.disconnect(); inbox = null;
+  callMode = null;
   leaveVideo();
   me = null;
   setMode('login');
@@ -708,6 +1229,7 @@ $('delete-confirm').onclick = async e => {
   try {
     await api('DELETE', '/api/account', { password: $('delete-password').value });
     $('delete-dialog').close();
+    inbox?.disconnect(); inbox = null;
     leaveVideo();
     me = null;
     setMode('signup');
@@ -718,7 +1240,10 @@ $('delete-confirm').onclick = async e => {
   }
 };
 
-$('menu-btn').onclick = () => openMenu();
+$('menu-btn').onclick = () => {
+  if (callMode) { socket?.emit('stop'); callMode = null; }
+  openMenu();
+};
 
 function leaveVideo() {
   if (socket) { socket.removeAllListeners(); socket.disconnect(); socket = null; }
@@ -820,7 +1345,26 @@ function connect() {
   socket = io({ reconnection: true });
   searchingUI('Connecting…');
 
-  socket.on('connect', () => socket.emit('find', { category: category.id, explicitConsent }));
+  socket.on('connect', () => {
+    if (!callMode) return socket.emit('find', { category: category.id, explicitConsent });
+    // A dropped connection ends a call; it isn't re-dialled.
+    if (callMode.sent) return endCallView('The call was disconnected.');
+    callMode.sent = true;
+    if (callMode.role === 'caller') {
+      searchingUI(`Calling ${callMode.partner.name}…`);
+      socket.emit('call', { userId: callMode.partnerId });
+    } else {
+      searchingUI('Connecting…');
+      socket.emit('answer', callMode.callId);
+    }
+  });
+  socket.on('ringing', p => searchingUI(`Calling ${p.name}…`));
+  socket.on('call-ended', reason => {
+    if (!callMode) return;
+    const name = callMode.partner?.name || 'They';
+    const why = { missed: `${name} didn't answer.`, declined: `${name} can't talk right now.`, unavailable: `${name} can't take video calls right now.`, gone: 'This call has ended.' };
+    endCallView(why[reason] || 'Call ended.');
+  });
   socket.on('pick-category', () => { leaveVideo(); openCategories(); });
   socket.on('connect_error', err => {
     socket.disconnect();
@@ -837,19 +1381,25 @@ function connect() {
     api('GET', '/api/me').then(m => { me = m; openMenu(msg); }).catch(() => { setMode('login'); show('auth'); });
   });
 
-  socket.on('searching', () => searchingUI());
+  socket.on('searching', () => { if (!callMode) searchingUI(); });
 
-  socket.on('matched', async ({ partner: p, initiator, tipMenu }) => {
+  socket.on('matched', async ({ partner: p, initiator, tipMenu, shared = [] }) => {
     partner = p;
     partnerTipMenu = tipMenu || [];
     $('p-tipmenu').classList.toggle('hidden', !partnerTipMenu.length);
     setCamera(false);
     setInMatch(true);
+    if (callMode) $('end-call-btn').textContent = 'End call';
     $('messages').innerHTML = '';
     addMsg(`You're connected with ${p.name}. Cameras start hidden; show yours when you're ready.`, 'sys');
+    if (shared.length) addMsg(`You both like ${shared.map(id => { const i = interestById(id); return i ? `${i.icon} ${i.name}` : ''; }).filter(Boolean).join(', ')}`, 'sys');
     $('p-name').textContent = p.name;
     $('p-age').textContent = p.age;
     $('p-bio').textContent = p.bio || '';
+    $('p-premium').classList.toggle('hidden', !p.premium);
+    $('p-avatar').innerHTML = '';
+    if (p.photo) { const a = avatar(p, 'av sm'); a.onclick = () => showProfileDialog(p); $('p-avatar').appendChild(a); }
+    interestChips(p.interests, $('p-interests'), shared);
     setPartnerCam(false);
     $('remote-overlay').classList.add('hidden');
     createPeer();
@@ -879,6 +1429,7 @@ function connect() {
   socket.on('partner-camera', setPartnerCam);
 
   socket.on('partner-left', () => {
+    if (callMode) return endCallView(`${partner?.name || 'They'} ended the call.`);
     addMsg(`${partner?.name || 'They'} left.`, 'sys');
     searchingUI('They left. Finding someone new…');
     socket.emit('find');
@@ -891,7 +1442,7 @@ function connect() {
     addMsg(`🪙 ${t.from} tipped you ${what}`, 'tipmsg');
     toast(`🪙 ${t.from} tipped you ${t.amount.toLocaleString()}!`);
   });
-  socket.on('partner-liked', () => $('liked-badge').classList.remove('hidden'));
+  socket.on('partner-liked', () => { if (!callMode) $('liked-badge').classList.remove('hidden'); });
   socket.on('mutual', p => {
     toast(`It's a match with ${p.name}! ♥`);
     addMsg(`It's a match! You both liked each other.`, 'sys');
@@ -929,14 +1480,30 @@ $('like-btn').onclick = () => {
   $('like-btn').disabled = true;
 };
 
-$('report-btn').onclick = () => $('report-dialog').showModal();
-$('report-dialog').addEventListener('close', () => {
+// The report dialog is used during video dates and from conversations (reportTarget = their user id).
+function openReport(inVideo) {
+  if (inVideo) reportTarget = null;
+  $('reason-sfw').classList.toggle('hidden', !inVideo || !!(callMode ? false : category?.explicit));
+  $('report-dialog').returnValue = '';
+  $('report-dialog').showModal();
+}
+$('report-btn').onclick = () => openReport(true);
+$('report-dialog').addEventListener('close', async () => {
   if ($('report-dialog').returnValue !== 'submit') return;
   const reason = document.querySelector('input[name=reason]:checked').value;
+  if (reportTarget) {
+    const id = reportTarget;
+    reportTarget = null;
+    await api('POST', `/api/users/${id}/report`, { reason }).catch(() => {});
+    toast('Thanks. Our moderators will review this.');
+    convo = null;
+    return openMatches();
+  }
   socket.emit('report', reason);
+  toast('Thanks. Our moderators will review this.');
+  if (callMode) { callMode = null; leaveVideo(); return openMatches(); }
   searchingUI('Reported and blocked. Finding someone new…');
   $('messages').innerHTML = '';
-  toast('Thanks. Our moderators will review this.');
 });
 
 window.addEventListener('beforeunload', () => localStream?.getTracks().forEach(t => t.stop()));

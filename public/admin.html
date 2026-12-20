@@ -4,7 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
+  <meta name="theme-color" content="#120d16" />
   <title>QuickFlirt moderation</title>
+  <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="style.css" />
   <style>
     body { padding: 20px; }
@@ -21,18 +23,50 @@
     .flags { display: flex; flex-wrap: wrap; gap: 6px; }
     .flag { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #3a2a10; color: #f5c451; }
     .flag.serious { background: rgba(229,72,77,.18); color: #ff8f93; border: 1px solid rgba(229,72,77,.5); }
+    .flag.plain { background: #2a2131; color: var(--muted); }
     .check.urgent { border-color: rgba(229,72,77,.6); }
     .decide { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .decide .full { grid-column: 1 / -1; }
     .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
     .zoom { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: flex; align-items: center; justify-content: center; z-index: 50; }
     .zoom img { max-width: 96vw; max-height: 96vh; }
-    @media (max-width: 640px) { .photos, .decide { grid-template-columns: 1fr; } }
+    .tabbar { display: flex; gap: 6px; overflow-x: auto; background: #140f18; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+    .tabbar button { flex: 1; white-space: nowrap; background: transparent; color: var(--muted); padding: 9px 12px; }
+    .tabbar button.active { background: #2a2131; color: var(--text); }
+    .tabbar .n { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; }
+    .tabbar .n:empty { display: none; }
+    .who { display: flex; gap: 12px; align-items: center; }
+    .who .grow { flex: 1; min-width: 0; }
+    .thumb { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; background: #2a2131; flex: none; cursor: zoom-in; }
+    .thumb.letter { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px; color: #fff;
+      background: linear-gradient(135deg, var(--accent), var(--accent2)); cursor: default; }
+    .status { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 6px; text-transform: uppercase; }
+    .status.active { background: #1f3a2d; color: var(--ok); }
+    .status.suspended { background: #3a2a10; color: #f5c451; }
+    .status.banned { background: rgba(229,72,77,.25); color: #ff8f93; }
+    .items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+    .items li { padding: 8px 10px; background: #140f18; border: 1px solid var(--line); border-radius: 10px; }
+    .transcript { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+    .transcript .t { padding: 4px 8px; border-radius: 8px; background: #2a2131; max-width: 90%; }
+    .transcript .t.reported { align-self: flex-start; border: 1px solid rgba(229,72,77,.5); }
+    .transcript .t.reporter { align-self: flex-end; }
+    .user-row { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: pointer; }
+    .user-row:hover { border-color: var(--accent); }
+    .user-row .grow { flex: 1; min-width: 0; }
+    .user-row .grow > * { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .photo-review { display: grid; grid-template-columns: 2fr 1fr; gap: 12px; align-items: start; }
+    .photo-review img { width: 100%; border-radius: 12px; background: #000; cursor: zoom-in; }
+    .inline { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .inline input { width: 110px; }
+    .stats { font-size: 13px; color: var(--muted); }
+    @media (max-width: 640px) { body { padding: 12px; } .photos, .decide, .photo-review { grid-template-columns: 1fr; }
+      .tabbar { gap: 2px; } .tabbar button { padding: 8px 6px; font-size: 13px; } }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <div class="row between"><div class="logo">QuickFlirt<span>Mod</span></div><button id="logout" class="ghost small-btn hidden">Lock</button></div>
+    <div class="row between"><div class="logo">QuickFlirt<span>Mod</span></div>
+      <div class="row"><a href="/" class="ghost small-btn" style="text-decoration:none;border-radius:10px">← App</a><button id="logout" class="ghost small-btn hidden">Lock</button></div></div>
 
     <div id="login" class="card stack">
       <h2>Moderator sign-in</h2>
@@ -43,16 +77,40 @@
     </div>
 
     <div id="main" class="hidden stack">
-      <div class="row between"><h2>ID checks waiting <span id="count" class="muted"></span></h2><button id="reload" class="ghost small-btn">Refresh</button></div>
-      <p class="muted small">Check that the ID is a real government photo ID, the person in the selfie matches the ID photo, and the date of birth shows 18 or older. Photos are deleted as soon as you decide.</p>
-      <p class="muted small">Unusable photos (no face, blurry, several people) are sent back automatically and never reach this list. Flagged checks are shown first.</p>
-      <div id="list" class="stack"></div>
+      <div class="tabbar">
+        <button data-tab="ids" class="active">ID checks<span class="n" id="n-ids"></span></button>
+        <button data-tab="reports">Reports<span class="n" id="n-reports"></span></button>
+        <button data-tab="photos">Photos<span class="n" id="n-photos"></span></button>
+        <button data-tab="users">Users</button>
+      </div>
+      <div class="row between"><span id="stats" class="stats"></span><button id="reload" class="ghost small-btn">Refresh</button></div>
+
+      <div id="tab-ids" class="tab stack">
+        <p class="muted small">Check that the ID is a real government photo ID, the person in the selfie matches the ID photo, and the date of birth shows 18 or older. Photos are deleted as soon as you decide. Unusable photos (no face, blurry, several people) are sent back automatically and never reach this list. Flagged checks are shown first.</p>
+        <div id="list" class="stack"></div>
+      </div>
+      <div id="tab-reports" class="tab stack hidden">
+        <p class="muted small">Open reports, one card per reported person, most serious first. People are suspended automatically after 3 different reporters (2 for "looks under 18"). Every action here closes their open reports.</p>
+        <div id="reports" class="stack"></div>
+      </div>
+      <div id="tab-photos" class="tab stack hidden">
+        <p class="muted small">New profile photos wait here and only go live once approved. Approve clear photos of the person's own face. Decline nudity, other people, children, screenshots or anything that isn't them.</p>
+        <div id="photo-list" class="stack"></div>
+      </div>
+      <div id="tab-users" class="tab stack hidden">
+        <div class="row"><input id="user-q" placeholder="Search by email, name or ID" style="flex:1" /><button id="user-go" class="primary">Search</button></div>
+        <div id="user-list" class="stack"></div>
+        <div id="user-detail" class="hidden"></div>
+      </div>
     </div>
   </div>
 
   <script>
     const $ = id => document.getElementById(id);
     let key = sessionStorage.getItem('qf-admin-key') || '';
+    let tab = 'ids';
+    const REASONS = { underage: 'Looks under 18', 'non-consensual': 'Unwanted / non-consensual', 'explicit-in-sfw': 'Nudity in a no-nudity category', harassment: 'Harassment or hate', scam: 'Scam / asking for money', other: 'Something else' };
+    const CATS = { chat: 'Just chatting', flirty: 'Flirty', spicy: 'Spicy', kink: 'Kink-friendly', private: 'Private call', messages: 'Messages' };
 
     async function call(method, url, body) {
       const res = await fetch(url, {
@@ -62,6 +120,12 @@
       if (res.status === 403) { lock('Wrong key.'); throw new Error('forbidden'); }
       return res;
     }
+    async function json(method, url, body) {
+      const res = await call(method, url, body);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || `Failed (${res.status})`);
+      return data;
+    }
 
     function lock(msg = '') {
       key = ''; sessionStorage.removeItem('qf-admin-key');
@@ -70,30 +134,67 @@
     }
 
     async function image(url) {
+      if (!url) return '';
       const res = await call('GET', url);
       return res.ok ? URL.createObjectURL(await res.blob()) : '';
     }
 
     function el(tag, props = {}, ...kids) {
       const e = Object.assign(document.createElement(tag), props);
-      e.append(...kids);
+      e.append(...kids.filter(k => k != null && k !== false));
       return e;
     }
+    const zoomable = (src, alt, className) => {
+      const i = el('img', { src, alt, className: className || '' });
+      i.onclick = () => { const z = el('div', { className: 'zoom' }, el('img', { src })); z.onclick = () => z.remove(); document.body.append(z); };
+      return i;
+    };
+    async function thumb(url, name) {
+      const src = await image(url);
+      return src ? zoomable(src, name, 'thumb') : el('span', { className: 'thumb letter', textContent: (name || '?').charAt(0).toUpperCase() });
+    }
+    const statusChip = s => el('span', { className: 'status ' + s, textContent: s });
+    const when = s => s ? new Date(s.replace(' ', 'T') + 'Z').toLocaleString() : '';
+
+    // ---- tabs & counts ----
+    async function loadSummary() {
+      const s = await json('GET', '/admin/summary');
+      const set = (id, n) => { $(id).textContent = n || ''; };
+      set('n-ids', s.idChecks); set('n-reports', s.reports); set('n-photos', s.photos);
+      $('stats').textContent = `${s.online} in video now · ${s.waiting} waiting for a match`;
+    }
+    function showTab(t) {
+      tab = t;
+      document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === t));
+      document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hidden', x.id !== 'tab-' + t));
+      return load();
+    }
+    // Tapping a tab always shows its list (e.g. Users goes back from someone's profile to the list).
+    document.querySelectorAll('.tabbar button').forEach(b => (b.onclick = () => {
+      $('user-detail').classList.add('hidden');
+      showTab(b.dataset.tab).catch(() => {});
+    }));
 
     async function load() {
-      const res = await call('GET', '/admin/id-checks');
-      const checks = await res.json();
+      await loadSummary();
       $('login').classList.add('hidden'); $('main').classList.remove('hidden'); $('logout').classList.remove('hidden');
-      $('count').textContent = `(${checks.length})`;
+      if (tab === 'ids') return loadIds();
+      if (tab === 'reports') return loadReports();
+      if (tab === 'photos') return loadPhotos();
+      if (tab === 'users') return $('user-detail').classList.contains('hidden') ? searchUsers() : null;
+    }
+
+    // ---- ID checks ----
+    async function loadIds() {
+      const checks = await json('GET', '/admin/id-checks');
       const list = $('list');
       list.innerHTML = '';
       if (!checks.length) list.append(el('p', { className: 'muted', textContent: 'Nothing to review. 🎉' }));
-      for (const c of checks) list.append(await card(c));
+      for (const c of checks) list.append(await idCard(c));
     }
 
-    async function card(c) {
+    async function idCard(c) {
       const [docUrl, selfieUrl] = await Promise.all([image(c.document), image(c.selfie)]);
-      const zoomable = (src, alt) => { const i = el('img', { src, alt }); i.onclick = () => { const z = el('div', { className: 'zoom' }, el('img', { src })); z.onclick = () => z.remove(); document.body.append(z); }; return i; };
       const fact = (label, value, warn) => el('span', { className: 'fact' + (warn ? ' warn' : '') }, label + ': ', el('b', { textContent: value }));
       const ageEst = c.ai.selfieAgeEstimate;
       const box = el('div', { className: 'check' + (c.flags.some(f => f.serious) ? ' urgent' : '') },
@@ -118,11 +219,11 @@
       const decide = async (decision, extra = {}) => {
         if (decision === 'underage' && !confirm('Ban this account because the ID shows they are under 18?')) return;
         if (decision === 'reject' && !confirm('Reject this ID? They will not be able to use video.')) return;
-        const res = await call('POST', `/admin/id-checks/${c.id}`, { decision, docType: docType.value, note: note.value, ...extra });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok) { msg.className = 'small err-text'; msg.textContent = data.error || 'Failed'; return; }
+        try {
+          await json('POST', `/admin/id-checks/${c.id}`, { decision, docType: docType.value, note: note.value, ...extra });
+        } catch (ex) { msg.className = 'small err-text'; msg.textContent = ex.message; return; }
         box.replaceChildren(el('p', { className: 'ok-text', textContent: `${c.name || c.email}: ${decision}. Photos deleted.` }));
-        $('count').textContent = `(${$('list').querySelectorAll('.photos').length})`;
+        loadSummary().catch(() => {});
       };
       const approve = el('button', { className: 'primary', textContent: 'Approve' });
       approve.onclick = () => {
@@ -144,6 +245,172 @@
         el('div', { className: 'buttons' }, approve, retry, reject, underage),
         msg);
       return box;
+    }
+
+    // ---- Reports ----
+    async function setStatus(userId, status, label) {
+      if (status !== 'active' && !confirm(`${label}?`)) return false;
+      await json('POST', `/admin/users/${userId}/status`, { status });
+      return true;
+    }
+
+    async function loadReports() {
+      const { groups } = await json('GET', '/admin/reports');
+      const box = $('reports');
+      box.innerHTML = '';
+      if (!groups.length) box.append(el('p', { className: 'muted', textContent: 'No open reports. 🎉' }));
+      for (const g of groups) box.append(await reportCard(g));
+    }
+
+    async function reportCard(g) {
+      const u = g.user;
+      const reasons = {};
+      g.items.forEach(i => { reasons[i.reason] = (reasons[i.reason] || 0) + 1; });
+      const msg = el('p', { className: 'small' });
+      const card = el('div', { className: 'check' + (g.underage ? ' urgent' : '') },
+        el('div', { className: 'who' }, await thumb(u.photo, u.name),
+          el('div', { className: 'grow' }, el('strong', { textContent: `${u.name || '(no name)'} · #${u.id} ` }), statusChip(u.status),
+            el('div', { className: 'muted small', textContent: u.email }))),
+        el('div', { className: 'facts' },
+          el('span', { className: 'fact' }, 'Reports: ', el('b', { textContent: g.reports })),
+          el('span', { className: 'fact' }, 'Different people: ', el('b', { textContent: g.reporters })),
+          el('span', { className: 'fact' }, 'Latest: ', el('b', { textContent: when(g.latest) }))),
+        el('div', { className: 'flags' }, ...Object.entries(reasons).map(([r, n]) =>
+          el('span', { className: 'flag' + (r === 'underage' || r === 'non-consensual' ? ' serious' : ''), textContent: `⚑ ${REASONS[r] || r}${n > 1 ? ` ×${n}` : ''}` }))));
+      const items = el('ul', { className: 'items' });
+      for (const i of g.items) {
+        const li = el('li', {}, el('b', { textContent: REASONS[i.reason] || i.reason }),
+          el('span', { className: 'muted small', textContent: ` · ${CATS[i.category] || i.category || 'video'} · by ${i.reporter || 'a deleted user'} · ${when(i.at)}` }));
+        if (i.category === 'messages') {
+          const b = el('button', { className: 'linkish', textContent: 'Show their messages' });
+          b.onclick = async () => {
+            const rows = await json('GET', `/admin/reports/${i.id}/messages`);
+            const t = el('div', { className: 'transcript' }, ...(rows.length ? rows.map(m =>
+              el('div', { className: 't ' + m.from, textContent: `${m.from === 'reported' ? u.name : i.reporter || 'Reporter'}: ${m.text}` }))
+              : [el('span', { className: 'muted small', textContent: 'No messages between them.' })]));
+            b.replaceWith(t);
+          };
+          li.append(el('br'), b);
+        }
+        items.append(li);
+      }
+      const done = text => { card.replaceChildren(el('p', { className: 'ok-text', textContent: `${u.name || u.email}: ${text}` })); loadSummary().catch(() => {}); };
+      const btn = (label, cls, fn) => { const b = el('button', { className: cls, textContent: label }); b.onclick = () => fn().catch(ex => { msg.className = 'small err-text'; msg.textContent = ex.message; }); return b; };
+      card.append(items, el('div', { className: 'buttons' },
+        btn('Dismiss reports', 'ghost', async () => { await json('POST', `/admin/reports/${u.id}/dismiss`); done('reports dismissed'); }),
+        u.status !== 'active' && btn('Reactivate', 'ghost', async () => { await setStatus(u.id, 'active'); done('reactivated'); }),
+        u.status !== 'suspended' && btn('Suspend', 'ghost', async () => { if (await setStatus(u.id, 'suspended', `Suspend ${u.name}`)) done('suspended'); }),
+        u.status !== 'banned' && btn('Ban', 'danger', async () => { if (await setStatus(u.id, 'banned', `Ban ${u.name} for good`)) done('banned'); }),
+        btn('Open profile', 'linkish', async () => { await showTab('users'); openUser(u.id); })), msg);
+      return card;
+    }
+
+    // ---- Photos ----
+    async function loadPhotos() {
+      const list = await json('GET', '/admin/photos');
+      const box = $('photo-list');
+      box.innerHTML = '';
+      if (!list.length) box.append(el('p', { className: 'muted', textContent: 'No photos to review. 🎉' }));
+      for (const p of list) box.append(await photoCard(p));
+    }
+    async function photoCard(p) {
+      const [pending, current] = await Promise.all([image(p.pending), image(p.current)]);
+      const note = el('input', { placeholder: 'Reason if declining (shown to them)', maxLength: 200 });
+      const msg = el('p', { className: 'small' });
+      const card = el('div', { className: 'check' + (p.flags.some(f => f.serious) ? ' urgent' : '') },
+        el('div', { className: 'row between' }, el('strong', { textContent: `${p.name || '(no name)'}, ${p.age} · ${p.email}` }), el('span', { className: 'muted small', textContent: when(p.submittedAt) })),
+        el('div', { className: 'flags' }, ...(p.flags.length ? p.flags.map(f => el('span', { className: 'flag' + (f.serious ? ' serious' : ' plain'), textContent: '⚑ ' + f.label }))
+          : [el('span', { className: 'muted small', textContent: 'No automatic flags' })])),
+        el('div', { className: 'photo-review' },
+          el('figure', { style: 'margin:0' }, zoomable(pending, 'New photo'), el('figcaption', { className: 'muted small', textContent: 'New photo' })),
+          current ? el('figure', { style: 'margin:0' }, zoomable(current, 'Current photo'), el('figcaption', { className: 'muted small', textContent: 'Current photo' })) : el('span', { className: 'muted small', textContent: 'No current photo' })),
+        note);
+      const decide = async decision => {
+        try { await json('POST', `/admin/photos/${p.userId}`, { decision, note: note.value }); }
+        catch (ex) { msg.className = 'small err-text'; msg.textContent = ex.message; return; }
+        card.replaceChildren(el('p', { className: 'ok-text', textContent: `${p.name}: photo ${decision === 'approve' ? 'approved' : 'declined'}.` }));
+        loadSummary().catch(() => {});
+      };
+      const a = el('button', { className: 'primary', textContent: 'Approve' }); a.onclick = () => decide('approve');
+      const r = el('button', { className: 'ghost', textContent: 'Decline' }); r.onclick = () => decide('reject');
+      const o = el('button', { className: 'linkish', textContent: 'Open profile' }); o.onclick = async () => { await showTab('users'); openUser(p.userId); };
+      card.append(el('div', { className: 'buttons' }, a, r, o), msg);
+      return card;
+    }
+
+    // ---- Users ----
+    async function searchUsers() {
+      $('user-detail').classList.add('hidden');
+      $('user-list').classList.remove('hidden');
+      const rows = await json('GET', '/admin/users?q=' + encodeURIComponent($('user-q').value.trim()));
+      const box = $('user-list');
+      box.innerHTML = '';
+      if (!rows.length) box.append(el('p', { className: 'muted', textContent: 'No one found.' }));
+      for (const u of rows) {
+        const row = el('div', { className: 'user-row' }, await thumb(u.photo, u.name),
+          el('div', { className: 'grow' }, el('strong', { textContent: `${u.name || '(no name)'}${u.age > 0 ? ', ' + u.age : ''}${u.premium ? ' 👑' : ''} · #${u.id}` }),
+            el('span', { className: 'muted small', textContent: `${u.email} · ID: ${u.idCheck} · ${u.reports} report${u.reports === 1 ? '' : 's'}` })),
+          statusChip(u.status));
+        row.onclick = () => openUser(u.id);
+        box.append(row);
+      }
+    }
+    $('user-go').onclick = () => searchUsers().catch(() => {});
+    $('user-q').onkeydown = e => { if (e.key === 'Enter') searchUsers().catch(() => {}); };
+
+    async function openUser(id) {
+      const u = await json('GET', `/admin/users/${id}`);
+      $('user-list').classList.add('hidden');
+      const box = $('user-detail');
+      box.classList.remove('hidden');
+      const msg = el('p', { className: 'small' });
+      const ok = t => { msg.className = 'small ok-text'; msg.textContent = t; };
+      const fail = ex => { msg.className = 'small err-text'; msg.textContent = ex.message; };
+      const fact = (l, v) => el('span', { className: 'fact' }, l + ': ', el('b', { textContent: v }));
+      const statusBtn = (s, label, cls) => {
+        const b = el('button', { className: cls, textContent: label, disabled: u.status === s });
+        b.onclick = async () => { try { if (await setStatus(u.id, s, `${label} ${u.name || u.email}`)) { await openUser(u.id); } } catch (ex) { fail(ex); } };
+        return b;
+      };
+      const amount = el('input', { type: 'number', placeholder: '+/- tokens' });
+      const tnote = el('input', { placeholder: 'Note', maxLength: 100 });
+      const giveTokens = el('button', { className: 'ghost', textContent: 'Adjust tokens' });
+      giveTokens.onclick = async () => { try { await json('POST', `/admin/users/${u.id}/tokens`, { amount: Number(amount.value), note: tnote.value }); await openUser(u.id); } catch (ex) { fail(ex); } };
+      const days = el('input', { type: 'number', placeholder: 'Days', value: 30 });
+      const givePremium = el('button', { className: 'ghost', textContent: 'Give Premium' });
+      givePremium.onclick = async () => { try { await json('POST', `/admin/users/${u.id}/premium`, { days: Number(days.value) }); await openUser(u.id); } catch (ex) { fail(ex); } };
+      const endPremium = el('button', { className: 'linkish', textContent: 'End Premium' });
+      endPremium.onclick = async () => { try { await json('POST', `/admin/users/${u.id}/premium`, { days: 0 }); await openUser(u.id); } catch (ex) { fail(ex); } };
+      const removePhoto = el('button', { className: 'linkish', textContent: 'Remove photo' });
+      removePhoto.onclick = async () => { if (!confirm('Remove their profile photo?')) return; try { await json('POST', `/admin/users/${u.id}/photo/remove`); await openUser(u.id); } catch (ex) { fail(ex); } };
+      const back = el('button', { className: 'ghost small-btn', textContent: '← Back to list' });
+      back.onclick = () => searchUsers().catch(() => {});
+
+      const reports = el('ul', { className: 'items' }, ...(u.reportsAgainst.length ? u.reportsAgainst.map(r =>
+        el('li', {}, el('b', { textContent: REASONS[r.reason] || r.reason }), el('span', { className: 'muted small', textContent: ` · ${CATS[r.category] || r.category || 'video'} · by ${r.reporter_name || 'a deleted user'} · ${when(r.created_at)}${r.resolved ? ' · closed' : ' · open'}` })))
+        : [el('li', { className: 'muted small', textContent: 'No reports against them.' })]));
+      const history = el('ul', { className: 'items' }, ...(u.history.length ? u.history.slice(0, 15).map(h =>
+        el('li', { textContent: `${h.amount > 0 ? '+' : ''}${h.amount} · ${h.kind}${h.other_name ? ' · ' + h.other_name : ''}${h.note ? ' · ' + h.note : ''} · ${when(h.created_at)}` }))
+        : [el('li', { className: 'muted small', textContent: 'No token activity.' })]));
+
+      box.replaceChildren(el('div', { className: 'check' },
+        back,
+        el('div', { className: 'who' }, await thumb(u.photo, u.name),
+          el('div', { className: 'grow' }, el('strong', { textContent: `${u.name || '(no name)'}${u.age > 0 ? ', ' + u.age : ''}${u.premium ? ' 👑' : ''} · #${u.id} ` }), statusChip(u.status),
+            el('div', { className: 'muted small', textContent: u.email }))),
+        u.bio ? el('p', { className: 'muted', style: 'margin:0', textContent: u.bio }) : null,
+        el('div', { className: 'facts' },
+          fact('Joined', when(u.joined)), fact('Gender', u.gender || '—'), fact('ID check', u.idCheck), fact('Tokens', u.tokens),
+          fact('Premium', u.premium ? `until ${when(u.premiumUntil)}` : 'no'), fact('Online', u.online ? 'yes' : 'no'),
+          fact('Reports made', u.reportsMade), u.photoPending ? fact('Photo', 'waiting for review') : null),
+        el('h3', { textContent: 'Account' }),
+        el('div', { className: 'buttons' }, statusBtn('active', 'Reactivate', 'ghost'), statusBtn('suspended', 'Suspend', 'ghost'), statusBtn('banned', 'Ban', 'danger'), u.photo ? removePhoto : null),
+        el('h3', { textContent: 'Tokens & Premium' }),
+        el('div', { className: 'inline' }, amount, tnote, giveTokens),
+        el('div', { className: 'inline' }, days, givePremium, u.premium ? endPremium : null),
+        msg,
+        el('h3', { textContent: `Reports against them (${u.reportsAgainst.length})` }), reports,
+        el('h3', { textContent: 'Recent tokens' }), history));
     }
 
     $('unlock').onclick = () => { key = $('key').value.trim(); sessionStorage.setItem('qf-admin-key', key); $('login-msg').textContent = ''; load().catch(() => {}); };

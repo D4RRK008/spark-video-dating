@@ -4,3 +4,5 @@ spark.db*
 id-checks/
 age-review/
 .id-key
+.vapid.json
+photos/

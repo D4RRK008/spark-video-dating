@@ -13,6 +13,8 @@ const idstore = require('./idstore');
 const ALL_CATEGORIES = require('./categories');
 const TOKENS = require('./tokens');
 const payments = require('./payments');
+const INTERESTS = require('./interests');
+const push = require('./push');
 
 const PORT = process.env.PORT || 3000;
 const MIN_AGE = 18;
@@ -68,6 +70,24 @@ const ID_MAX_PER_DAY = 3;
 const ID_MAX_TOTAL = 5;
 const retakeTries = new Map(); // userId -> { n, reset }: limits photos sent back for a retake
 
+// ---- Profile photos: checked by the AI, then approved by a moderator before anyone else sees them ----------
+const PHOTO_DIR = path.join(DATA_DIR, 'photos');
+fs.mkdirSync(PHOTO_DIR, { recursive: true });
+const photoFile = (id, pending = false) => path.join(PHOTO_DIR, `${Number(id)}${pending ? '-pending' : ''}.jpg`);
+const PHOTO_FLAGS = {
+  'looks-under-18': { label: 'AI age guess is under 18', serious: true },
+  'not-verified': { label: 'Has not verified their ID yet', serious: false },
+  'ai-unavailable': { label: 'AI check did not run', serious: false },
+};
+const photoTries = new Map(); // userId -> { n, reset }
+push.init(DATA_DIR);
+
+// A video call between two matches. Not an explicit category: explicit tip-menu items stay hidden.
+const PRIVATE_CALL = { id: 'private', icon: '📞', name: 'Private call', explicit: false };
+const CALL_RING_MS = 30e3;
+const REPORT_REASONS = ['underage', 'non-consensual', 'explicit-in-sfw', 'harassment', 'scam', 'other'];
+const MSG_MAX_PER_HOUR = 200;
+
 // The AI face-match score is only a rough hint, so moderators see a label rather than a number.
 const matchLabel = s => s == null ? 'no face found to compare' : s >= 0.6 ? 'likely the same person' : s >= 0.3 ? 'unsure' : 'likely different people';
 
@@ -121,6 +141,12 @@ function setSessionCookie(res, token) {
   res.cookie(COOKIE, token, { httpOnly: true, sameSite: 'lax', secure: SECURE_COOKIE, maxAge: 30 * 864e5 });
 }
 
+const isPremium = u => !!u?.premium_until && new Date(u.premium_until.replace(' ', 'T') + 'Z') > new Date();
+function interestsOf(u) {
+  try { return JSON.parse(u.interests || '[]').filter(i => INTERESTS.byId(i)); } catch { return []; }
+}
+const photoUrl = u => (u.photo_version ? `/api/photos/${u.id}?v=${u.photo_version}` : null);
+
 function meJson(u) {
   return {
     id: u.id, email: u.email, name: u.name, age: ageFromDob(u.dob), gender: u.gender, seeking: u.seeking,
@@ -130,13 +156,22 @@ function meJson(u) {
     idCheck: !ID_CHECK_ON ? 'not-required' : isExempt(u) ? 'exempt' : u.id_check,
     idCheckNote: ['rejected', 'none'].includes(u.id_check) ? (q.latestIdCheck.get(u.id)?.note || null) : null,
     tokens: u.tokens ?? 0,
+    interests: interestsOf(u),
+    photo: photoUrl(u),
+    photoPending: !!u.photo_pending,
+    photoNote: u.photo_note || null,
+    premium: isPremium(u),
+    premiumUntil: isPremium(u) ? u.premium_until : null,
     // Shows the moderation link in the menu. The page itself still needs ADMIN_KEY.
     isAdmin: isExempt(u),
   };
 }
 
 function publicProfile(u) {
-  return { id: u.id, name: u.name, age: ageFromDob(u.dob), gender: u.gender, bio: u.bio };
+  return {
+    id: u.id, name: u.name, age: ageFromDob(u.dob), gender: u.gender, bio: u.bio,
+    photo: photoUrl(u), interests: interestsOf(u), premium: isPremium(u),
+  };
 }
 
 // Small in-memory rate limiter for login/signup (per IP).
@@ -205,10 +240,198 @@ app.put('/api/profile', requireAuth, (req, res) => {
   const minAge = Math.max(MIN_AGE, Math.min(120, parseInt(b.minAge, 10) || MIN_AGE));
   const maxAge = Math.max(minAge, Math.min(120, parseInt(b.maxAge, 10) || 99));
   q.updateProfile.run(name, gender, seeking, minAge, maxAge, clean(b.bio, 160), req.user.id);
+  if (Array.isArray(b.interests)) {
+    const picked = [...new Set(b.interests.filter(i => INTERESTS.byId(i)))].slice(0, INTERESTS.MAX);
+    q.setInterests.run(JSON.stringify(picked), req.user.id);
+  }
   res.json(meJson(q.userById.get(req.user.id)));
 });
 
 app.get('/api/stats', requireAuth, (req, res) => res.json({ online: live.size }));
+
+// Choices the app needs to draw its screens.
+app.get('/api/options', (req, res) => res.json({ interests: INTERESTS.LIST, maxInterests: INTERESTS.MAX, premium: TOKENS.premium }));
+
+// Counts for the menu badges.
+app.get('/api/summary', requireAuth, (req, res) => {
+  res.json({
+    unread: q.unreadTotal.get({ id: req.user.id }).n,
+    likes: q.likesReceivedCount.get({ id: req.user.id }).n,
+    matches: q.matches.all(req.user.id).length,
+  });
+});
+
+// ---- Profile photo ------------------------------------------------------------------
+const PHOTO_MSG = {
+  'bad-image': "That photo couldn't be read. Please choose another one.",
+  'bad-size': 'Please choose a bigger photo.',
+  'no-face': "We couldn't see a face. Choose a clear photo of your face.",
+  'many-faces': 'Choose a photo of just you.',
+  'too-far': 'Choose a photo where your face is bigger and clearly visible.',
+};
+app.post('/api/photo', requireAuth, express.raw({ type: 'image/jpeg', limit: '2mb' }), async (req, res) => {
+  const u = req.user;
+  if (u.status !== 'active') return res.status(403).json({ error: 'Your account is not active.' });
+  if (!isJpeg(req.body)) return res.status(400).json({ error: PHOTO_MSG['bad-image'] });
+  const now = Date.now();
+  const t = photoTries.get(u.id);
+  if (t && t.reset > now && t.n >= 10) return res.status(429).json({ error: 'Too many photos. Please try again in an hour.' });
+  photoTries.set(u.id, t && t.reset > now ? { n: t.n + 1, reset: t.reset } : { n: 1, reset: now + 3600e3 });
+
+  let r = null;
+  try { r = await ageCheck.analyze(req.body); } catch (err) { console.error('[photo] AI check failed', err); }
+  if (r && !r.ok) return res.json({ status: 'retry', message: PHOTO_MSG[r.reason] || PHOTO_MSG['bad-image'] });
+  const flags = [];
+  if (!r) flags.push('ai-unavailable');
+  else if (r.age < 18) flags.push('looks-under-18');
+  if (!idOk(u)) flags.push('not-verified');
+  fs.writeFileSync(photoFile(u.id, true), req.body);
+  q.setPhotoPending.run(JSON.stringify(flags), u.id);
+  console.log(`[photo] user ${u.id} uploaded a photo for review [${flags.join(', ')}]`);
+  res.json({ status: 'pending', me: meJson(q.userById.get(u.id)) });
+});
+app.delete('/api/photo', requireAuth, (req, res) => {
+  fs.rmSync(photoFile(req.user.id), { force: true });
+  fs.rmSync(photoFile(req.user.id, true), { force: true });
+  q.removePhoto.run(req.user.id);
+  res.json(meJson(q.userById.get(req.user.id)));
+});
+// Your own photo that is waiting for review.
+app.get('/api/photo/pending', requireAuth, (req, res) => {
+  const f = photoFile(req.user.id, true);
+  if (!req.user.photo_pending || !fs.existsSync(f)) return res.sendStatus(404);
+  res.set('Cache-Control', 'no-store').type('jpeg').sendFile(f);
+});
+// Approved photos, for logged-in members only.
+app.get('/api/photos/:id', requireAuth, (req, res) => {
+  const u = q.userById.get(Number(req.params.id));
+  if (!u?.photo_version || u.status === 'banned' || !fs.existsSync(photoFile(u.id))) return res.sendStatus(404);
+  res.set('Cache-Control', 'private, max-age=86400').type('jpeg').sendFile(photoFile(u.id));
+});
+
+// ---- Matches, likes & messages ------------------------------------------------------
+app.get('/api/conversations', requireAuth, (req, res) => {
+  const me = req.user.id;
+  const list = q.matches.all(me).map(m => {
+    const last = q.lastMessage.get({ a: me, b: m.id });
+    return {
+      ...publicProfile(m), matchedAt: m.matched_at, online: inboxOnline(m.id),
+      last: last ? { text: last.body, mine: last.from_id === me, at: last.created_at } : null,
+      unread: q.unreadFrom.get(me, m.id).n,
+    };
+  }).sort((x, y) => (y.last?.at || y.matchedAt).localeCompare(x.last?.at || x.matchedAt));
+  res.json(list);
+});
+
+app.get('/api/messages/:id', requireAuth, (req, res) => {
+  const me = req.user.id, other = Number(req.params.id);
+  const them = q.userById.get(other);
+  if (!them || !q.isMatch.get({ a: me, b: other })) return res.status(404).json({ error: 'This conversation is no longer available.' });
+  const before = Number(req.query.before) || Number.MAX_SAFE_INTEGER;
+  const rows = q.messagesBetween.all({ a: me, b: other, before }).reverse();
+  if (q.markRead.run(me, other).changes) notifyUser(me, 'unread-changed', {});
+  res.json({
+    partner: { ...publicProfile(them), online: inboxOnline(other) },
+    messages: rows.map(m => ({ id: m.id, mine: m.from_id === me, text: m.body, at: m.created_at })),
+    more: rows.length === 50,
+  });
+});
+
+app.post('/api/messages/:id', requireAuth, (req, res) => {
+  const meU = req.user, other = Number(req.params.id);
+  const them = q.userById.get(other);
+  if (meU.status !== 'active') return res.status(403).json({ error: 'Your account is not active.' });
+  if (!them || them.status !== 'active' || !q.isMatch.get({ a: meU.id, b: other }))
+    return res.status(404).json({ error: 'This conversation is no longer available.' });
+  const text = clean(req.body.text, 1000);
+  if (!text) return res.status(400).json({ error: 'Type a message first.' });
+  if (q.recentMessagesFrom.get(meU.id).n >= MSG_MAX_PER_HOUR) return res.status(429).json({ error: "You're sending messages too fast. Take a short break." });
+  const { lastInsertRowid } = q.addMessage.run(meU.id, other, text);
+  const at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const msg = { id: Number(lastInsertRowid), text, at };
+  notifyUser(other, 'message', { ...msg, from: publicProfile(meU) },
+    { title: meU.name, body: 'Sent you a message', url: `/?chat=${meU.id}`, tag: `msg-${meU.id}` });
+  res.json({ ...msg, mine: true });
+});
+
+app.post('/api/messages/:id/read', requireAuth, (req, res) => {
+  q.markRead.run(req.user.id, Number(req.params.id));
+  res.json({ ok: true });
+});
+
+// Unmatch: they disappear from your matches and you'll never be paired again.
+app.post('/api/matches/:id/unmatch', requireAuth, (req, res) => {
+  const other = Number(req.params.id);
+  if (!q.userById.get(other) || other === req.user.id) return res.sendStatus(404);
+  q.addBlock.run(req.user.id, other);
+  res.json({ ok: true });
+});
+
+// Report someone you matched with or who liked you (outside a video date).
+app.post('/api/users/:id/report', requireAuth, (req, res) => {
+  const me = req.user.id, other = Number(req.params.id);
+  const known = q.likes.get(me, other) || q.likes.get(other, me);
+  if (!q.userById.get(other) || other === me || !known) return res.sendStatus(404);
+  reportUser(me, other, req.body.reason, 'messages');
+  res.json({ ok: true });
+});
+
+// People who liked you that you haven't liked back. Everyone sees the count; Premium sees who.
+app.get('/api/likes', requireAuth, (req, res) => {
+  const premium = isPremium(req.user);
+  const count = q.likesReceivedCount.get({ id: req.user.id }).n;
+  res.json({
+    count, premium,
+    people: premium ? q.likesReceived.all({ id: req.user.id }).map(u => ({ ...publicProfile(u), likedAt: u.liked_at })) : [],
+  });
+});
+app.post('/api/likes/:id', requireAuth, (req, res) => {
+  const me = req.user, other = Number(req.params.id);
+  if (!isPremium(me)) return res.status(403).json({ error: 'Liking back from this list is a Premium feature.' });
+  const them = q.userById.get(other);
+  if (!them || them.status !== 'active' || !q.likes.get(other, me.id) || q.blockedEither.get(me.id, other, other, me.id))
+    return res.sendStatus(404);
+  q.addLike.run(me.id, other);
+  notifyUser(other, 'match', publicProfile(me), { title: "It's a match! ♥", body: `You and ${me.name} liked each other`, url: `/?chat=${me.id}`, tag: `match-${me.id}` });
+  res.json({ match: publicProfile(them) });
+});
+
+// ---- Premium (paid with tokens) -------------------------------------------------------
+app.post('/api/premium', requireAuth, (req, res) => {
+  const u = req.user;
+  if (u.status !== 'active') return res.status(403).json({ error: 'Your account is not active.' });
+  const { tokens, days } = TOKENS.premium;
+  const ok = transaction(() => {
+    if (q.debit.run({ amount: tokens, id: u.id }).changes !== 1) return false;
+    q.extendPremium.run(days, u.id);
+    q.addLedger.run(u.id, -tokens, 'premium', null, null, `Premium · ${days} days`);
+    return true;
+  });
+  if (!ok) return res.status(400).json({ error: `Premium costs ${tokens} tokens. You need more tokens.`, needTokens: true });
+  const fresh = q.userById.get(u.id);
+  live.get(u.id)?.socket.emit('balance', fresh.tokens);
+  console.log(`[premium] user ${u.id} bought ${days} days`);
+  res.json(meJson(fresh));
+});
+
+// ---- Notifications ---------------------------------------------------------------------
+app.get('/api/push/key', (req, res) => res.json({ key: push.publicKey() }));
+app.post('/api/push/subscribe', requireAuth, (req, res) => {
+  const { endpoint, keys } = req.body || {};
+  const ok = typeof endpoint === 'string' && endpoint.startsWith('https://') && endpoint.length < 1000 &&
+    typeof keys?.p256dh === 'string' && keys.p256dh.length < 200 && typeof keys?.auth === 'string' && keys.auth.length < 100;
+  if (!ok) return res.status(400).json({ error: 'Bad subscription' });
+  q.addPushSub.run(endpoint, req.user.id, keys.p256dh, keys.auth);
+  res.json({ ok: true });
+});
+app.post('/api/push/unsubscribe', requireAuth, (req, res) => {
+  q.deletePushSubFor.run(String(req.body?.endpoint || ''), req.user.id);
+  res.json({ ok: true });
+});
+app.post('/api/push/test', requireAuth, async (req, res) => {
+  await push.send(req.user.id, { title: 'QuickFlirt', body: 'Notifications are working ✓', url: '/', tag: 'test' });
+  res.json({ ok: true });
+});
 
 // ---- Tokens & tip menus ---------------------------------------------------------
 app.get('/api/tokens', requireAuth, (req, res) => {
@@ -415,8 +638,11 @@ app.delete('/api/account', requireAuth, (req, res) => {
   kickUser(req.user.id, 'Your account was deleted.');
   const pendingId = q.latestIdCheck.get(req.user.id);
   if (pendingId) idstore.remove(pendingId.id);
-  q.deleteUser.run(req.user.id); // cascades to sessions, likes, blocks, age checks, id checks
+  dropInbox(req.user.id);
+  q.deleteUser.run(req.user.id); // cascades to sessions, likes, blocks, messages, age checks, id checks
   deleteReviewPhoto(req.user.id);
+  fs.rmSync(photoFile(req.user.id), { force: true });
+  fs.rmSync(photoFile(req.user.id, true), { force: true });
   res.clearCookie(COOKIE);
   res.json({ ok: true });
 });
@@ -445,8 +671,111 @@ app.post('/admin/users/:id/tokens', requireAdmin, (req, res) => {
   res.json({ ok: true, balance });
 });
 
+// Counts for the moderator page's tabs.
+app.get('/admin/summary', requireAdmin, (req, res) => {
+  res.json({
+    idChecks: q.pendingIdChecks.all().length, reports: q.openReportCount.get().n,
+    photos: q.pendingPhotoCount.get().n, online: live.size, waiting: queue.length,
+  });
+});
+
+// Open reports grouped by the person reported, most serious first.
 app.get('/admin/reports', requireAdmin, (req, res) => {
-  res.json({ online: live.size, waiting: queue.length, reports: q.listReports.all(req.query.resolved === '1' ? 1 : 0) });
+  if (req.query.resolved === '1') return res.json({ reports: q.listReports.all(1) });
+  res.json({
+    online: live.size, waiting: queue.length,
+    groups: q.openReportGroups.all().map(g => ({
+      user: { id: g.id, name: g.name, email: g.email, status: g.status, photo: g.photo_version ? `/admin/photos/${g.id}/current` : null },
+      reports: g.reports, reporters: g.reporters, underage: g.underage, latest: g.latest,
+      items: JSON.parse(g.items).sort((a, b) => b.id - a.id),
+    })),
+  });
+});
+// Close a person's open reports without action.
+app.post('/admin/reports/:userId/dismiss', requireAdmin, (req, res) => {
+  q.resolveReportsFor.run(Number(req.params.userId));
+  res.json({ ok: true });
+});
+// For a report made from a conversation: the last messages between the two people.
+app.get('/admin/reports/:id/messages', requireAdmin, (req, res) => {
+  const r = q.reportById.get(Number(req.params.id));
+  if (!r || !r.reporter_id || !r.reported_id) return res.sendStatus(404);
+  const rows = q.messagesBetween.all({ a: r.reporter_id, b: r.reported_id, before: Number.MAX_SAFE_INTEGER }).reverse();
+  res.json(rows.map(m => ({ from: m.from_id === r.reported_id ? 'reported' : 'reporter', text: m.body, at: m.created_at })));
+});
+
+// Users: search and details
+const adminUserRow = u => ({
+  id: u.id, email: u.email, name: u.name, age: ageFromDob(u.dob), gender: u.gender, status: u.status,
+  idCheck: isExempt(u) ? 'exempt' : u.id_check, tokens: u.tokens, joined: u.created_at,
+  premium: isPremium(u), premiumUntil: isPremium(u) ? u.premium_until : null,
+  photo: u.photo_version ? `/admin/photos/${u.id}/current` : null, reports: u.reports,
+});
+app.get('/admin/users', requireAdmin, (req, res) => {
+  const term = clean(req.query.q, 100);
+  const rows = term ? q.searchUsers.all({ like: `%${term}%`, id: Number(term) || -1 }) : q.recentUsers.all();
+  res.json(rows.map(adminUserRow));
+});
+app.get('/admin/users/:id', requireAdmin, (req, res) => {
+  const u = q.userById.get(Number(req.params.id));
+  if (!u) return res.sendStatus(404);
+  res.json({
+    ...adminUserRow(u), bio: u.bio, interests: interestsOf(u), online: live.has(u.id) || inboxOnline(u.id),
+    photoPending: !!u.photo_pending,
+    reportsAgainst: q.reportsAgainst.all(u.id),
+    reportsMade: q.reportsMadeBy.get(u.id).n,
+    history: q.ledger.all(u.id),
+  });
+});
+// Give (days > 0) or end (days = 0) Premium by hand.
+app.post('/admin/users/:id/premium', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!q.userById.get(id)) return res.sendStatus(404);
+  const days = Math.trunc(Number(req.body.days));
+  if (!(days >= 0 && days <= 3650)) return res.status(400).json({ error: 'days must be 0 to 3650' });
+  if (days === 0) q.endPremium.run(id); else q.extendPremium.run(days, id);
+  res.json({ ok: true, premiumUntil: q.userById.get(id).premium_until });
+});
+
+// Profile photo review
+app.get('/admin/photos', requireAdmin, (req, res) => {
+  res.json(q.pendingPhotos.all().map(u => ({
+    userId: u.id, name: u.name, email: u.email, age: ageFromDob(u.dob), submittedAt: u.photo_submitted_at,
+    flags: JSON.parse(u.photo_flags || '[]').map(f => ({ id: f, label: PHOTO_FLAGS[f]?.label || f, serious: !!PHOTO_FLAGS[f]?.serious })),
+    pending: `/admin/photos/${u.id}/pending`, current: u.photo_version ? `/admin/photos/${u.id}/current` : null,
+  })));
+});
+app.get('/admin/photos/:id/:which', requireAdmin, (req, res) => {
+  if (!['pending', 'current'].includes(req.params.which)) return res.sendStatus(404);
+  const f = photoFile(req.params.id, req.params.which === 'pending');
+  if (!fs.existsSync(f)) return res.sendStatus(404);
+  res.set('Cache-Control', 'no-store').type('jpeg').sendFile(f);
+});
+// { decision: "approve" } or { decision: "reject", note: "Explicit photos aren't allowed on profiles" }
+app.post('/admin/photos/:id', requireAdmin, (req, res) => {
+  const u = q.userById.get(Number(req.params.id));
+  if (!u) return res.sendStatus(404);
+  if (!u.photo_pending) return res.status(409).json({ error: 'No photo waiting for this person.' });
+  const decision = req.body.decision;
+  if (decision === 'approve') {
+    fs.renameSync(photoFile(u.id, true), photoFile(u.id));
+    q.approvePhoto.run(Date.now(), u.id);
+  } else if (decision === 'reject') {
+    fs.rmSync(photoFile(u.id, true), { force: true });
+    q.declinePhoto.run(clean(req.body.note, 200) || "Your photo wasn't approved. Use a clear, non-explicit photo of your face.", u.id);
+  } else return res.status(400).json({ error: 'decision must be approve or reject' });
+  console.log(`[photo] moderator decision for user ${u.id}: ${decision}`);
+  res.json({ ok: true, decision });
+});
+// Take down someone's current profile photo.
+app.post('/admin/users/:id/photo/remove', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  if (!q.userById.get(id)) return res.sendStatus(404);
+  fs.rmSync(photoFile(id), { force: true });
+  fs.rmSync(photoFile(id, true), { force: true });
+  q.removePhoto.run(id);
+  q.declinePhoto.run('A moderator removed your photo. Use a clear, non-explicit photo of your face.', id);
+  res.json({ ok: true });
 });
 app.post('/admin/users/:id/status', requireAdmin, (req, res) => {
   const status = req.body.status;
@@ -455,7 +784,8 @@ app.post('/admin/users/:id/status', requireAdmin, (req, res) => {
   if (!q.userById.get(id)) return res.sendStatus(404);
   q.setStatus.run(status, id);
   q.resolveReportsFor.run(id);
-  if (status !== 'active') kickUser(id, `Your account has been ${status}.`);
+  if (status !== 'active') { kickUser(id, `Your account has been ${status}.`); dropInbox(id); }
+  console.log(`[moderation] user ${id} set to ${status}`);
   res.json({ ok: true, id, status });
 });
 
@@ -512,6 +842,7 @@ app.post('/admin/id-checks/:id', requireAdmin, (req, res) => {
       if (decision === 'underage') { q.setStatus.run('banned', uid); q.setAgeCheck.run('failed', uid); }
     });
     kickUser(uid, decision === 'underage' ? 'QuickFlirt is for adults only.' : 'Your ID check was not approved.');
+    if (decision === 'underage') dropInbox(uid);
   } else {
     return res.status(400).json({ error: 'decision must be approve, retry, reject or underage' });
   }
@@ -539,7 +870,7 @@ app.post('/admin/age-checks/:id', requireAdmin, (req, res) => {
   if (!q.userById.get(id)) return res.sendStatus(404);
   if (decision === 'pass') q.setAgeCheck.run('passed', id);
   else if (decision === 'retry') { q.setAgeCheck.run('none', id); q.logAgeCheck.run(id, 'moderator-reset', null, null, null, null); }
-  else if (decision === 'fail') { q.setAgeCheck.run('failed', id); q.setStatus.run('banned', id); kickUser(id, 'QuickFlirt is for adults only.'); }
+  else if (decision === 'fail') { q.setAgeCheck.run('failed', id); q.setStatus.run('banned', id); kickUser(id, 'QuickFlirt is for adults only.'); dropInbox(id); }
   else return res.status(400).json({ error: 'decision must be pass, retry or fail' });
   deleteReviewPhoto(id);
   console.log(`[age-check] moderator decision for user ${id}: ${decision}`);
@@ -588,25 +919,58 @@ function findMatch(entry) {
   if (!idOk(entry.user)) return kickUser(entry.user.id, 'Please complete the ID check first.');
   if (!ageOk(entry.user)) return kickUser(entry.user.id, 'Please complete the age check first.');
   if (!categoryById(entry.category)) return entry.socket.emit('pick-category');
-  const idx = queue.findIndex(id => {
+  // Prefer people with shared interests, then Premium members, then whoever has waited longest.
+  let idx = -1, bestScore = -1;
+  queue.forEach((id, i) => {
     const other = live.get(id);
-    return other && !other.partner && compatible(entry, other);
+    if (!other || other.partner || !compatible(entry, other)) return;
+    const score = sharedInterests(entry.user, other.user).length * 10 + (isPremium(other.user) ? 5 : 0);
+    if (score > bestScore) { idx = i; bestScore = score; }
   });
   if (idx === -1) {
-    queue.push(entry.user.id);
+    // Premium members wait at the front of the line.
+    if (isPremium(entry.user)) queue.unshift(entry.user.id); else queue.push(entry.user.id);
     entry.socket.emit('searching');
     return;
   }
   const other = live.get(queue.splice(idx, 1)[0]);
-  entry.partner = other.user.id;
-  other.partner = entry.user.id;
+  pair(other, entry, categoryById(entry.category));
+}
+
+function sharedInterests(a, b) {
+  const theirs = new Set(interestsOf(b));
+  return interestsOf(a).filter(i => theirs.has(i));
+}
+
+// Connect two live people. `initiator` makes the WebRTC offer.
+function pair(initiator, answerer, category) {
+  initiator.partner = answerer.user.id;
+  answerer.partner = initiator.user.id;
+  initiator.category = answerer.category = category.id;
+  const shared = sharedInterests(initiator.user, answerer.user);
+  const entry = answerer, other = initiator;
   const alreadyLikedYou = (a, b) => !!q.likes.get(a.user.id, b.user.id);
-  const category = categoryById(entry.category);
-  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category, tipMenu: visibleTipMenu(entry.user.id, category.id) });
-  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category, tipMenu: visibleTipMenu(other.user.id, category.id) });
+  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category, shared, tipMenu: visibleTipMenu(entry.user.id, category.id) });
+  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category, shared, tipMenu: visibleTipMenu(other.user.id, category.id) });
   // Likes persist, so a person who liked you before still shows as liking you.
   if (alreadyLikedYou(entry, other)) other.socket.emit('partner-liked');
   if (alreadyLikedYou(other, entry)) entry.socket.emit('partner-liked');
+}
+
+// Shared by video-date reports and reports from a conversation.
+function reportUser(reporterId, reportedId, reason, category) {
+  const r = REPORT_REASONS.includes(reason) ? reason : 'other';
+  q.addReport.run(reporterId, reportedId, r, category);
+  q.addBlock.run(reporterId, reportedId);
+  console.log(`[REPORT] user ${reporterId} reported user ${reportedId} (${r}, ${category})`);
+  const total = q.openReporters.get(reportedId).n;
+  const underage = q.underageReporters.get(reportedId).n;
+  if (total >= SUSPEND_AFTER_REPORTS || underage >= SUSPEND_AFTER_UNDERAGE_REPORTS) {
+    q.setStatus.run('suspended', reportedId);
+    console.log(`[AUTO-SUSPEND] user ${reportedId}: ${total} reporters, ${underage} underage`);
+    kickUser(reportedId, 'Your account is suspended while our team reviews reports.');
+    dropInbox(reportedId);
+  }
 }
 
 function kickUser(userId, message) {
@@ -614,6 +978,75 @@ function kickUser(userId, message) {
   if (!entry) return;
   entry.socket.emit('kicked', message);
   entry.socket.disconnect(true);
+}
+
+// ---- Inbox: a second, lightweight connection that is open whenever the app is, for messages,
+// new matches and incoming calls. Any logged-in active member can connect, even before the ID check.
+const inbox = io.of('/inbox');
+const inboxSockets = new Map(); // userId -> Set of sockets
+const inboxOnline = id => !!inboxSockets.get(id)?.size;
+
+function dropInbox(userId) {
+  for (const s of inboxSockets.get(userId) || []) s.disconnect(true);
+  inboxSockets.delete(userId);
+}
+
+// Tell someone something in the app; if no window of theirs is on screen, send a notification instead.
+function notifyUser(userId, event, data, pushPayload) {
+  const set = inboxSockets.get(userId);
+  set?.forEach(s => s.emit(event, data));
+  const onScreen = set && [...set].some(s => s.data.visible);
+  if (pushPayload && !onScreen) push.send(userId, pushPayload).catch(() => {});
+}
+
+inbox.use((socket, next) => {
+  const userId = userIdForToken(parseCookies(socket.handshake.headers.cookie)[COOKIE]);
+  const user = userId && q.userById.get(userId);
+  if (!user) return next(new Error('unauthorized'));
+  if (user.status !== 'active') return next(new Error(user.status));
+  socket.data.userId = user.id;
+  socket.data.visible = socket.handshake.auth?.visible !== false;
+  next();
+});
+inbox.on('connection', socket => {
+  const uid = socket.data.userId;
+  if (!inboxSockets.has(uid)) inboxSockets.set(uid, new Set());
+  inboxSockets.get(uid).add(socket);
+  socket.on('visible', v => { socket.data.visible = !!v; });
+  socket.on('decline-call', callId => {
+    const call = calls.get(String(callId));
+    if (call && call.to === uid) endCall(call.id, 'declined');
+  });
+  // Calls that started ringing before this window opened (e.g. from a notification).
+  for (const call of calls.values()) {
+    const caller = live.get(call.from);
+    if (call.to === uid && caller) socket.emit('incoming-call', { callId: call.id, from: publicProfile(caller.user) });
+  }
+  socket.on('disconnect', () => {
+    const set = inboxSockets.get(uid);
+    set?.delete(socket);
+    if (set && !set.size) inboxSockets.delete(uid);
+  });
+});
+
+// ---- Video calls between matches ------------------------------------------------------
+const calls = new Map(); // callId -> { id, from, to, timer }
+
+function endCall(callId, reason) {
+  const call = calls.get(callId);
+  if (!call) return;
+  clearTimeout(call.timer);
+  calls.delete(callId);
+  const caller = live.get(call.from);
+  if (caller?.callId === callId) {
+    caller.callId = null;
+    if (reason !== 'answered') caller.socket.emit('call-ended', reason);
+  }
+  notifyUser(call.to, 'call-cancelled', { callId, reason });
+  if (reason === 'missed' || reason === 'cancelled') {
+    const from = q.userById.get(call.from);
+    if (from) push.send(call.to, { title: 'Missed video call', body: `${from.name} tried to video call you`, url: `/?chat=${from.id}`, tag: `call-${callId}` }).catch(() => {});
+  }
 }
 
 // Authenticate sockets with the same session cookie as the HTTP API.
@@ -636,10 +1069,11 @@ io.on('connection', socket => {
   if (existing) {
     removeFromQueue(userId);
     endPair(existing);
+    if (existing.callId) endCall(existing.callId, 'cancelled');
     existing.socket.emit('kicked', 'You opened QuickFlirt somewhere else.');
     existing.socket.disconnect(true);
   }
-  const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false, category: null };
+  const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false, category: null, callId: null };
   live.set(userId, entry);
   let lastMsg = 0;
   let lastTip = 0;
@@ -660,8 +1094,45 @@ io.on('connection', socket => {
     }
     if (!entry.partner) findMatch(entry);
   });
-  socket.on('stop', () => { removeFromQueue(userId); endPair(entry); });
+  socket.on('stop', () => { removeFromQueue(userId); endPair(entry); if (entry.callId) endCall(entry.callId, 'cancelled'); });
   socket.on('next', () => { endPair(entry); findMatch(entry); });
+
+  // call: { userId } rings one of your matches.
+  socket.on('call', data => {
+    const to = Number(data?.userId);
+    const target = q.userById.get(to);
+    if (!target || target.status !== 'active' || !q.isMatch.get({ a: userId, b: to }) || !idOk(target) || !ageOk(target))
+      return socket.emit('call-ended', 'unavailable');
+    removeFromQueue(userId);
+    endPair(entry);
+    if (entry.callId) endCall(entry.callId, 'cancelled');
+    entry.user = q.userById.get(userId);
+    const id = crypto.randomUUID();
+    calls.set(id, { id, from: userId, to, timer: setTimeout(() => endCall(id, 'missed'), CALL_RING_MS) });
+    entry.callId = id;
+    entry.category = PRIVATE_CALL.id;
+    notifyUser(to, 'incoming-call', { callId: id, from: publicProfile(entry.user) },
+      { title: `${entry.user.name} is video calling you`, body: 'Tap to answer', url: `/?answer=${id}`, tag: `call-${id}` });
+    // Also notify their other devices even if one window is open: calls are time-sensitive.
+    if (inboxOnline(to)) push.send(to, { title: `${entry.user.name} is video calling you`, body: 'Tap to answer', url: `/?answer=${id}`, tag: `call-${id}` }).catch(() => {});
+    console.log(`[call] user ${userId} is calling user ${to}`);
+    socket.emit('ringing', publicProfile(target));
+  });
+
+  // answer: callId, from the person being called.
+  socket.on('answer', callId => {
+    const call = calls.get(String(callId));
+    const caller = call && live.get(call.from);
+    if (!call || call.to !== userId || !caller || caller.callId !== call.id) return socket.emit('call-ended', 'gone');
+    removeFromQueue(userId);
+    endPair(entry);
+    if (entry.callId) endCall(entry.callId, 'cancelled');
+    endCall(call.id, 'answered');
+    entry.user = q.userById.get(userId);
+    caller.user = q.userById.get(caller.user.id);
+    console.log(`[call] user ${userId} answered user ${caller.user.id}`);
+    pair(caller, entry, PRIVATE_CALL);
+  });
 
   socket.on('signal', data => partnerOf()?.socket.emit('signal', data));
   socket.on('camera', on => partnerOf()?.socket.emit('partner-camera', !!on));
@@ -722,26 +1193,17 @@ io.on('connection', socket => {
   socket.on('report', reason => {
     const p = partnerOf();
     if (!p) return;
-    const r = ['underage', 'non-consensual', 'explicit-in-sfw', 'harassment', 'scam', 'other'].includes(reason) ? reason : 'other';
-    q.addReport.run(userId, p.user.id, r, entry.category);
-    q.addBlock.run(userId, p.user.id);
-    console.log(`[REPORT] user ${userId} reported user ${p.user.id} (${r})`);
+    const wasCall = entry.category === PRIVATE_CALL.id;
     endPair(entry);
-    findMatch(entry);
-
-    const total = q.openReporters.get(p.user.id).n;
-    const underage = q.underageReporters.get(p.user.id).n;
-    if (total >= SUSPEND_AFTER_REPORTS || underage >= SUSPEND_AFTER_UNDERAGE_REPORTS) {
-      q.setStatus.run('suspended', p.user.id);
-      console.log(`[AUTO-SUSPEND] user ${p.user.id}: ${total} reporters, ${underage} underage`);
-      kickUser(p.user.id, 'Your account is suspended while our team reviews reports.');
-    }
+    reportUser(userId, p.user.id, reason, entry.category);
+    if (!wasCall) findMatch(entry);
   });
 
   socket.on('disconnect', () => {
     if (live.get(userId)?.socket !== socket) return; // replaced by a newer connection
     removeFromQueue(userId);
     endPair(entry);
+    if (entry.callId) endCall(entry.callId, 'cancelled');
     live.delete(userId);
   });
 });

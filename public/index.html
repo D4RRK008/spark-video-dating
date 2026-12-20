@@ -77,6 +77,28 @@
     </div>
   </section>
 
+  <!-- 2b. AI age check -->
+  <section id="agecheck" class="screen">
+    <div class="card narrow">
+      <h2>Quick age check</h2>
+      <p class="muted small" id="age-intro">To keep Spark adults-only, we estimate your age from a quick selfie before your first video date.</p>
+      <div id="selfie-box" class="selfie-wrap">
+        <video id="selfie-video" autoplay playsinline muted></video>
+        <div class="face-guide"></div>
+        <div id="countdown" class="countdown hidden"></div>
+      </div>
+      <ul id="age-tips" class="tips small muted">
+        <li>Face the camera in good, even light</li>
+        <li>Take off hats and sunglasses</li>
+        <li>Only you in the frame</li>
+      </ul>
+      <p id="age-msg" class="age-msg"></p>
+      <button id="take-selfie" class="primary">Take selfie</button>
+      <button id="age-back" class="ghost">Back to profile</button>
+      <p class="muted small">Your selfie is checked by Spark's own server and is not kept, unless a moderator needs to look at it. In that case it's deleted once they decide.</p>
+    </div>
+  </section>
+
   <!-- 3. Video chat -->
   <section id="chat" class="screen">
     <div class="stage">

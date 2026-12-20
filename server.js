@@ -5,7 +5,9 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
+const fs = require('fs');
 const { q, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
+const ageCheck = require('./agecheck');
 
 const PORT = process.env.PORT || 3000;
 const MIN_AGE = 18;
@@ -14,6 +16,23 @@ const SECURE_COOKIE = process.env.NODE_ENV === 'production';
 // Auto-suspend pending moderator review when this many different people report someone.
 const SUSPEND_AFTER_REPORTS = 3;
 const SUSPEND_AFTER_UNDERAGE_REPORTS = 2;
+
+// ---- AI face age check (AGE_CHECK=off to disable) ----------------------------
+const AGE_CHECK_ON = process.env.AGE_CHECK !== 'off';
+// Faces estimated at this age or older pass automatically. Everyone else goes to a moderator.
+// Estimates are typically off by several years, hence the buffer above 18.
+const AGE_PASS_AT = Number(process.env.AGE_CHECK_PASS_AT) || 25;
+// Estimates below this are flagged straight to a moderator with no retries.
+const AGE_FLAG_BELOW = Number(process.env.AGE_CHECK_FLAG_BELOW) || 16;
+const AGE_MAX_TRIES = 3;           // scored attempts per 24h before it goes to a moderator
+const MIN_REAL = 0.3, MIN_LIVE = 0.5; // anti-spoofing signals (weak; used only to route to review)
+const DATA_DIR = path.dirname(process.env.DB_PATH || path.join(__dirname, 'spark.db'));
+const REVIEW_DIR = path.join(DATA_DIR, 'age-review');
+fs.mkdirSync(REVIEW_DIR, { recursive: true });
+const reviewPhoto = id => path.join(REVIEW_DIR, `${Number(id)}.jpg`);
+const deleteReviewPhoto = id => fs.rm(reviewPhoto(id), { force: true }, () => {});
+if (AGE_CHECK_ON) ageCheck.load().catch(err => console.error('[age-check] failed to load models', err));
+const ageOk = u => !AGE_CHECK_ON || u.age_check === 'passed';
 
 const app = express();
 const server = http.createServer(app);
@@ -70,6 +89,7 @@ function meJson(u) {
     id: u.id, email: u.email, name: u.name, age: ageFromDob(u.dob), gender: u.gender, seeking: u.seeking,
     minAge: u.min_age, maxAge: u.max_age, bio: u.bio, status: u.status,
     profileComplete: !!(u.name && u.gender),
+    ageCheck: AGE_CHECK_ON ? u.age_check : 'not-required',
   };
 }
 
@@ -150,11 +170,68 @@ app.get('/api/matches', requireAuth, (req, res) => {
   res.json(q.matches.all(req.user.id).map(m => ({ ...publicProfile(m), matchedAt: m.matched_at })));
 });
 
+// Selfie in, decision out. Only the raw JPEG from the live camera is accepted.
+const AGE_MSG = {
+  'bad-image': 'That photo could not be read. Please try again.',
+  'bad-size': 'That photo could not be read. Please try again.',
+  'no-face': "We couldn't see a face. Face the camera in good light and try again.",
+  'many-faces': 'Only you should be in the photo. Please try again.',
+  'too-far': 'Move a little closer so your face fills more of the frame.',
+};
+app.post('/api/age-check', requireAuth, express.raw({ type: 'image/jpeg', limit: '600kb' }), async (req, res) => {
+  const u = req.user;
+  if (!AGE_CHECK_ON || u.age_check === 'passed') return res.json({ status: 'passed' });
+  if (u.age_check === 'review') return res.json({ status: 'review' });
+  if (u.age_check === 'failed') return res.json({ status: 'failed' });
+  if (!Buffer.isBuffer(req.body) || req.body.length < 1000) return res.status(400).json({ error: 'No photo received.' });
+  if (q.recentAllChecks.get(u.id).n >= 20) return res.status(429).json({ error: 'Too many attempts. Try again later.' });
+
+  let r;
+  try {
+    r = await ageCheck.analyze(req.body);
+  } catch (err) {
+    console.error('[age-check] analysis failed', err);
+    return res.status(503).json({ error: 'Age check is unavailable right now. Please try again in a minute.' });
+  }
+  if (!r.ok) {
+    q.logAgeCheck.run(u.id, 'unusable', null, null, null, r.reason);
+    return res.json({ status: 'retry', message: AGE_MSG[r.reason] || AGE_MSG['bad-image'] });
+  }
+
+  const spoofy = (r.real !== null && r.real < MIN_REAL) || (r.live !== null && r.live < MIN_LIVE);
+  const scored = q.recentScoredChecks.get({ id: u.id }).n + 1;
+  let outcome;
+  if (r.age < AGE_FLAG_BELOW) outcome = 'flagged';
+  else if (r.age >= AGE_PASS_AT && !spoofy) outcome = 'passed';
+  else if (scored >= AGE_MAX_TRIES) outcome = 'review';
+  else outcome = 'retry';
+  q.logAgeCheck.run(u.id, outcome, r.age, r.real, r.live, spoofy ? 'spoof-signal' : null);
+  console.log(`[age-check] user ${u.id}: ${outcome} (estimate ${r.age.toFixed(1)}, real ${r.real?.toFixed(2)}, live ${r.live?.toFixed(2)})`);
+
+  if (outcome === 'passed') {
+    q.setAgeCheck.run('passed', u.id);
+    return res.json({ status: 'passed' });
+  }
+  if (outcome === 'flagged' || outcome === 'review') {
+    // Keep this one selfie for the moderator; it is deleted as soon as they decide.
+    fs.writeFileSync(reviewPhoto(u.id), req.body);
+    q.setAgeCheck.run('review', u.id);
+    return res.json({ status: 'review' });
+  }
+  return res.json({
+    status: 'retry', triesLeft: AGE_MAX_TRIES - scored,
+    message: spoofy
+      ? 'Please use your live camera (not a photo of a photo) and try again.'
+      : "We couldn't confirm your age from that photo. Try again facing the camera in good, even light, without a hat or sunglasses.",
+  });
+});
+
 app.delete('/api/account', requireAuth, (req, res) => {
   if (!verifyPassword(String(req.body.password ?? ''), req.user.pass_hash))
     return res.status(401).json({ error: 'Wrong password.' });
   kickUser(req.user.id, 'Your account was deleted.');
-  q.deleteUser.run(req.user.id); // cascades to sessions, likes, blocks
+  q.deleteUser.run(req.user.id); // cascades to sessions, likes, blocks, age checks
+  deleteReviewPhoto(req.user.id);
   res.clearCookie(COOKIE);
   res.json({ ok: true });
 });
@@ -176,6 +253,32 @@ app.post('/admin/users/:id/status', requireAdmin, (req, res) => {
   q.resolveReportsFor.run(id);
   if (status !== 'active') kickUser(id, `Your account has been ${status}.`);
   res.json({ ok: true, id, status });
+});
+
+// Age-check review queue: people the AI couldn't confidently clear.
+app.get('/admin/age-checks', requireAdmin, (req, res) => {
+  res.json(q.ageReviewQueue.all().map(r => ({
+    id: r.id, name: r.name, email: r.email, statedAge: ageFromDob(r.dob), since: r.age_checked_at,
+    checks: JSON.parse(r.checks || '[]'), photo: `/admin/age-checks/${r.id}/photo`,
+  })));
+});
+app.get('/admin/age-checks/:id/photo', requireAdmin, (req, res) => {
+  const file = reviewPhoto(req.params.id);
+  if (!fs.existsSync(file)) return res.sendStatus(404);
+  res.set('Cache-Control', 'no-store').type('jpeg').sendFile(file);
+});
+// decision: "pass" (they can use video), "retry" (let them take a new selfie), "fail" (bans the account)
+app.post('/admin/age-checks/:id', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const decision = req.body.decision;
+  if (!q.userById.get(id)) return res.sendStatus(404);
+  if (decision === 'pass') q.setAgeCheck.run('passed', id);
+  else if (decision === 'retry') { q.setAgeCheck.run('none', id); q.logAgeCheck.run(id, 'moderator-reset', null, null, null, null); }
+  else if (decision === 'fail') { q.setAgeCheck.run('failed', id); q.setStatus.run('banned', id); kickUser(id, 'Spark is for adults only.'); }
+  else return res.status(400).json({ error: 'decision must be pass, retry or fail' });
+  deleteReviewPhoto(id);
+  console.log(`[age-check] moderator decision for user ${id}: ${decision}`);
+  res.json({ ok: true, id, decision });
 });
 
 // ---- Live matchmaking --------------------------------------------------------
@@ -217,6 +320,7 @@ function findMatch(entry) {
   removeFromQueue(entry.user.id);
   entry.user = q.userById.get(entry.user.id); // pick up profile edits
   if (!entry.user || entry.user.status !== 'active') return kickUser(entry.user?.id, 'Your account is not active.');
+  if (!ageOk(entry.user)) return kickUser(entry.user.id, 'Please complete the age check first.');
   const idx = queue.findIndex(id => {
     const other = live.get(id);
     return other && !other.partner && compatible(entry, other);
@@ -251,6 +355,7 @@ io.use((socket, next) => {
   if (!user) return next(new Error('unauthorized'));
   if (user.status !== 'active') return next(new Error(user.status));
   if (!user.name || !user.gender) return next(new Error('profile-incomplete'));
+  if (!ageOk(user)) return next(new Error('age-check'));
   socket.data.userId = user.id;
   next();
 });

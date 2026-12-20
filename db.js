@@ -52,7 +52,26 @@ db.exec(`
     resolved    INTEGER NOT NULL DEFAULT 0
   );
   CREATE INDEX IF NOT EXISTS idx_reports_reported ON reports(reported_id, resolved);
+  CREATE TABLE IF NOT EXISTS age_checks (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now')),
+    outcome     TEXT NOT NULL,             -- passed | retry | review | flagged | unusable
+    estimate    REAL,
+    real_score  REAL,
+    live_score  REAL,
+    detail      TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_age_checks_user ON age_checks(user_id, created_at);
 `);
+
+// Migrations for databases created before a column existed.
+const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
+if (!userColumns.has('age_check')) {
+  // none | passed | review | failed
+  db.exec(`ALTER TABLE users ADD COLUMN age_check TEXT NOT NULL DEFAULT 'none'`);
+  db.exec(`ALTER TABLE users ADD COLUMN age_checked_at TEXT`);
+}
 
 // ---- Passwords (scrypt) ------------------------------------------------------
 function hashPassword(pw) {
@@ -119,6 +138,21 @@ const q = {
     FROM reports r LEFT JOIN users u ON u.id = r.reported_id
     WHERE r.resolved = ? ORDER BY r.created_at DESC LIMIT 500`),
   resolveReportsFor: db.prepare('UPDATE reports SET resolved = 1 WHERE reported_id = ?'),
+
+  setAgeCheck:  db.prepare(`UPDATE users SET age_check = ?, age_checked_at = datetime('now') WHERE id = ?`),
+  logAgeCheck:  db.prepare(`INSERT INTO age_checks (user_id, outcome, estimate, real_score, live_score, detail) VALUES (?, ?, ?, ?, ?, ?)`),
+  // Scored attempts (a face was found and assessed) in the last 24 hours.
+  // (counting restarts when a moderator lets someone try again)
+  recentScoredChecks: db.prepare(`SELECT COUNT(*) AS n FROM age_checks WHERE user_id = :id
+    AND outcome IN ('retry','review','flagged','passed') AND created_at > datetime('now', '-1 day')
+    AND id > COALESCE((SELECT MAX(id) FROM age_checks WHERE user_id = :id AND outcome = 'moderator-reset'), 0)`),
+  recentAllChecks: db.prepare(`SELECT COUNT(*) AS n FROM age_checks WHERE user_id = ? AND created_at > datetime('now', '-1 hour')`),
+  ageReviewQueue: db.prepare(`
+    SELECT u.id, u.name, u.email, u.dob, u.age_checked_at,
+      (SELECT json_group_array(json_object('at', c.created_at, 'outcome', c.outcome, 'estimate', round(c.estimate, 1),
+              'real', round(c.real_score, 2), 'live', round(c.live_score, 2)))
+         FROM (SELECT * FROM age_checks WHERE user_id = u.id ORDER BY id DESC LIMIT 5) c) AS checks
+    FROM users u WHERE u.age_check = 'review' ORDER BY u.age_checked_at`),
 };
 
 module.exports = { db, q, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession };

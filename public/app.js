@@ -145,10 +145,87 @@ $('save').onclick = async () => {
     }
     $('local').srcObject = localStream;
   }
+  if (me.ageCheck === 'passed' || me.ageCheck === 'not-required') startVideo();
+  else openAgeCheck();
+};
+
+function startVideo() {
   setCamera(false);
   show('chat');
   loadMatches();
   connect();
+}
+
+// ---- 2b. AI age check ----------------------------------------------------------
+function ageState(status, message, cls = '') {
+  const waiting = status === 'review' || status === 'failed';
+  $('selfie-box').classList.toggle('hidden', waiting);
+  $('age-tips').classList.toggle('hidden', waiting);
+  $('take-selfie').classList.toggle('hidden', waiting);
+  $('age-intro').classList.toggle('hidden', waiting);
+  $('age-msg').className = 'age-msg ' + cls;
+  $('age-msg').textContent = message || '';
+}
+
+function openAgeCheck() {
+  show('agecheck');
+  if (me.ageCheck === 'review') {
+    return ageState('review', "Thanks! We couldn't confirm your age automatically, so a moderator will review your selfie. Check back soon.", 'wait');
+  }
+  if (me.ageCheck === 'failed') return ageState('failed', 'Spark is only for adults 18 and over.', 'bad');
+  // The check needs the real camera image even though cameras are hidden in matches by default.
+  localStream.getVideoTracks().forEach(t => (t.enabled = true));
+  $('selfie-video').srcObject = localStream;
+  $('take-selfie').disabled = false;
+  ageState('none', '');
+}
+
+function snapshot() {
+  const v = $('selfie-video');
+  const scale = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * scale);
+  c.height = Math.round(v.videoHeight * scale);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return new Promise(resolve => c.toBlob(resolve, 'image/jpeg', 0.9));
+}
+
+$('take-selfie').onclick = async () => {
+  const btn = $('take-selfie');
+  btn.disabled = true;
+  ageState('none', '');
+  const cd = $('countdown');
+  cd.classList.remove('hidden');
+  for (const n of [3, 2, 1]) { cd.textContent = n; await new Promise(r => setTimeout(r, 700)); }
+  cd.classList.add('hidden');
+  if ($('selfie-video').videoWidth < 160) { btn.disabled = false; return ageState('none', 'Camera is not ready yet. Try again.', 'bad'); }
+  const blob = await snapshot();
+  ageState('none', 'Checking…');
+  try {
+    const res = await fetch('/api/age-check', { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: blob });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Something went wrong. Please try again.');
+    me.ageCheck = data.status === 'retry' ? me.ageCheck : data.status;
+    if (data.status === 'passed') {
+      ageState('none', 'Age check passed ✓', 'good');
+      setTimeout(startVideo, 900);
+    } else if (data.status === 'retry') {
+      const left = data.triesLeft != null ? ` (${data.triesLeft} ${data.triesLeft === 1 ? 'try' : 'tries'} left before a moderator reviews it)` : '';
+      ageState('none', data.message + left, 'bad');
+      btn.disabled = false;
+    } else {
+      openAgeCheck();
+    }
+  } catch (ex) {
+    ageState('none', ex.message, 'bad');
+    btn.disabled = false;
+  }
+};
+
+$('age-back').onclick = () => {
+  localStream?.getTracks().forEach(t => t.stop());
+  localStream = null;
+  openProfile();
 };
 
 $('logout').onclick = async () => {
@@ -285,6 +362,10 @@ function connect() {
     socket.disconnect();
     leaveVideo();
     if (err.message === 'unauthorized') { setMode('login'); show('auth'); return; }
+    if (err.message === 'age-check') {
+      api('GET', '/api/me').then(m => { me = m; $('save').click(); }).catch(() => openProfile());
+      return;
+    }
     openProfile();
     $('profile-error').textContent = err.message === 'suspended' || err.message === 'banned'
       ? `Your account is ${err.message}.` : 'Please complete your profile.';

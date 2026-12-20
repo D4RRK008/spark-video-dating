@@ -22,6 +22,26 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - Moderation API (set `ADMIN_KEY`, send it as the `x-admin-key` header):
   `GET /admin/reports`, `POST /admin/users/:id/status` with `{"status":"active"|"suspended"|"banned"}`
 
+## AI face age check
+Before their first video date, each person takes a live selfie. Spark's own server estimates their age from it
+(the open-source [Human](https://github.com/vladmandic/human) library on TensorFlow.js; no third party sees the photo).
+
+- Estimated **25 or older** (`AGE_CHECK_PASS_AT`) and no spoofing signals: passes automatically.
+- Younger-looking, or possible photo-of-a-photo: they can retry, up to 3 tries a day, then it goes to a moderator.
+- Estimated **under 16** (`AGE_CHECK_FLAG_BELOW`): straight to a moderator.
+- No face, several faces, too far away: "try again" (doesn't count as a try).
+- Video stays locked until the check passes. Only the selfie of someone sent for review is kept, in `age-review/`
+  next to the database, and it's deleted once a moderator decides.
+- `AGE_CHECK=off` turns it off.
+
+Moderator API (with the `x-admin-key` header):
+`GET /admin/age-checks` lists people waiting, with the AI's estimates; `GET /admin/age-checks/:id/photo` shows their selfie;
+`POST /admin/age-checks/:id` with `{"decision":"pass"|"retry"|"fail"}` (fail bans the account).
+
+**Limits:** age estimation is typically off by several years and works less well for some faces and lighting. The
+spoofing checks are basic, so a determined person could get past them, for example with a video of an adult. Treat it as
+a strong first filter, not legal age verification. Some places require ID-based checks (see below).
+
 ## Before a public launch
 - **Real age verification.** A typed birth date is not enough for an adult video site. Use an ID +
   selfie verification provider (e.g. Yoti, Veriff, Persona). Many places (UK, EU, several US states)

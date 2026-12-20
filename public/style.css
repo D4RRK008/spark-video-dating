@@ -101,3 +101,16 @@ dialog form { display: flex; flex-direction: column; gap: 10px; }
 
 .site-banner { position: fixed; top: 0; left: 0; right: 0; z-index: 20; background: #f5b400; color: #1a1300;
   text-align: center; font-weight: 700; font-size: 12px; padding: 3px; pointer-events: none; }
+
+/* age check */
+.selfie-wrap { position: relative; aspect-ratio: 4/3; background: #000; border-radius: 12px; overflow: hidden; }
+#selfie-video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.face-guide { position: absolute; left: 50%; top: 50%; width: 46%; aspect-ratio: 3/4; transform: translate(-50%, -50%);
+  border: 3px dashed rgba(255,255,255,.55); border-radius: 50%; pointer-events: none; }
+.countdown { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  font-size: 72px; font-weight: 800; color: #fff; text-shadow: 0 2px 12px rgba(0,0,0,.6); }
+.tips { margin: 0; padding-left: 18px; }
+.age-msg { margin: 0; min-height: 1em; font-size: 14px; }
+.age-msg.bad { color: var(--danger); }
+.age-msg.good { color: var(--ok); }
+.age-msg.wait { color: #f5b400; }

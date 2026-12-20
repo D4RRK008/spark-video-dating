@@ -1,4 +1,4 @@
-/* Spark client: account -> profile -> WebRTC cam-to-cam matching */
+/* QuickFlirt client: account -> profile -> WebRTC cam-to-cam matching */
 const $ = id => document.getElementById(id);
 
 // STUN/TURN servers come from the server (/api/ice), configured with environment variables.
@@ -99,7 +99,7 @@ $('auth-form').onsubmit = async e => {
       if (!dob) return (err.textContent = 'Please enter your date of birth.');
       if (ageOf(dob) < 18 || sessionStorage.getItem('spark-underage')) {
         sessionStorage.setItem('spark-underage', '1');
-        return (err.textContent = 'Sorry, Spark is only for adults 18 and over.');
+        return (err.textContent = 'Sorry, QuickFlirt is only for adults 18 and over.');
       }
       if (!$('agree').checked) return (err.textContent = 'Please confirm you agree to the rules.');
       me = await api('POST', '/api/signup', { email, password, dob, agreed: true });
@@ -133,7 +133,7 @@ function openMenu(message) {
   if (me.status !== 'active') note = 'Your account is suspended while our team reviews reports.';
   else if (me.ageCheck === 'none') note = "You'll take a quick selfie age check first.";
   else if (me.ageCheck === 'review') note = 'Your age check is waiting for a moderator.';
-  else if (me.ageCheck === 'failed') note = 'Spark is only for adults 18 and over.';
+  else if (me.ageCheck === 'failed') note = 'QuickFlirt is only for adults 18 and over.';
   $('start-note').textContent = note;
   $('start-btn').disabled = me.status !== 'active' || me.ageCheck === 'failed';
 
@@ -324,7 +324,7 @@ function openAgeCheck() {
   if (me.ageCheck === 'review') {
     return ageState('review', "Thanks! We couldn't confirm your age automatically, so a moderator will review your selfie. Check back soon.", 'wait');
   }
-  if (me.ageCheck === 'failed') return ageState('failed', 'Spark is only for adults 18 and over.', 'bad');
+  if (me.ageCheck === 'failed') return ageState('failed', 'QuickFlirt is only for adults 18 and over.', 'bad');
   // The check needs the real camera image even though cameras are hidden in matches by default.
   localStream.getVideoTracks().forEach(t => (t.enabled = true));
   $('selfie-video').srcObject = localStream;

@@ -1,4 +1,4 @@
-# Spark — 18+ live video dating (prototype)
+# QuickFlirt — 18+ live video dating (prototype)
 
 Random cam-to-cam speed dating for adults. Users are matched by gender preference and age range,
 video and audio go peer-to-peer over WebRTC, and the Node server handles only matchmaking and signaling.
@@ -39,7 +39,7 @@ People pick a category before video dating and are only matched within it. The l
 - `EXPLICIT_CATEGORIES=off` hides the explicit categories (for example if a payment provider or app store requires it).
 
 ## AI face age check
-Before their first video date, each person takes a live selfie. Spark's own server estimates their age from it
+Before their first video date, each person takes a live selfie. QuickFlirt's own server estimates their age from it
 (the open-source [Human](https://github.com/vladmandic/human) library on TensorFlow.js; no third party sees the photo).
 
 - Estimated **25 or older** (`AGE_CHECK_PASS_AT`) and no spoofing signals: passes automatically.
@@ -68,6 +68,12 @@ a strong first filter, not legal age verification. Some places require ID-based 
   payment-processor rules apply. Talk to a lawyer.
 - **TURN server** (e.g. coturn) so calls connect behind strict NATs, and **HTTPS** (browsers need it for cameras).
 - **Email verification and password reset** (needs an email provider), and Postgres instead of SQLite if you run more than one server.
+
+## Internal names
+The app was first called Spark. Some internal names keep that name on purpose: the Render services
+(`spark`, `spark-staging`), the database file (`spark.db`) and the login cookie (`spark_session`).
+Renaming the services in `render.yaml` would make Render create new ones with an empty database, and renaming
+the cookie would log everyone out.
 
 ## Deploy to Render
 1. Push this folder to a GitHub repository.

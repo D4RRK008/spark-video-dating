@@ -1,4 +1,4 @@
-// Spark — 18+ cam-to-cam dating
+// QuickFlirt — 18+ cam-to-cam dating
 // Accounts + matchmaking + WebRTC signaling. Video/audio flows peer-to-peer.
 process.removeAllListeners('warning'); // hide node:sqlite "experimental" notice
 const express = require('express');
@@ -130,7 +130,7 @@ app.post('/api/signup', (req, res) => {
   const dob = clean(req.body.dob, 10);
   const age = ageFromDob(dob);
 
-  if (age < MIN_AGE || age > 120) return res.status(400).json({ error: 'You must be 18 or older to use Spark.' });
+  if (age < MIN_AGE || age > 120) return res.status(400).json({ error: 'You must be 18 or older to use QuickFlirt.' });
   if (!req.body.agreed) return res.status(400).json({ error: 'You must accept the community rules.' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email.' });
   if (password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
@@ -288,7 +288,7 @@ app.post('/admin/age-checks/:id', requireAdmin, (req, res) => {
   if (!q.userById.get(id)) return res.sendStatus(404);
   if (decision === 'pass') q.setAgeCheck.run('passed', id);
   else if (decision === 'retry') { q.setAgeCheck.run('none', id); q.logAgeCheck.run(id, 'moderator-reset', null, null, null, null); }
-  else if (decision === 'fail') { q.setAgeCheck.run('failed', id); q.setStatus.run('banned', id); kickUser(id, 'Spark is for adults only.'); }
+  else if (decision === 'fail') { q.setAgeCheck.run('failed', id); q.setStatus.run('banned', id); kickUser(id, 'QuickFlirt is for adults only.'); }
   else return res.status(400).json({ error: 'decision must be pass, retry or fail' });
   deleteReviewPhoto(id);
   console.log(`[age-check] moderator decision for user ${id}: ${decision}`);
@@ -383,7 +383,7 @@ io.on('connection', socket => {
   if (existing) {
     removeFromQueue(userId);
     endPair(existing);
-    existing.socket.emit('kicked', 'You opened Spark somewhere else.');
+    existing.socket.emit('kicked', 'You opened QuickFlirt somewhere else.');
     existing.socket.disconnect(true);
   }
   const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false, category: null };
@@ -459,4 +459,4 @@ io.on('connection', socket => {
   });
 });
 
-server.listen(PORT, () => console.log(`Spark running on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`QuickFlirt running on http://localhost:${PORT}`));

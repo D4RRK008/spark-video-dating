@@ -6,6 +6,7 @@ const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
 const fs = require('fs');
+const crypto = require('crypto');
 const { q, transaction, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
 const ageCheck = require('./agecheck');
 const idstore = require('./idstore');
@@ -52,6 +53,21 @@ const isExempt = u => !!u?.email && EXEMPT_EMAILS.has(u.email.toLowerCase());
 idstore.init(DATA_DIR);
 const idOk = u => !ID_CHECK_ON || u.id_check === 'verified' || isExempt(u);
 const ageOk = u => !AGE_CHECK_ON || u.age_check === 'passed' || u.id_check === 'verified' || isExempt(u);
+// Automatic triage. Nothing here approves anyone: obviously unusable photos are sent back for a retake,
+// and the rest go to a moderator with flags, the most serious first.
+const ID_FLAGS = {
+  'looks-under-18': { label: 'AI age guess is under 18', priority: 100 },
+  'id-reused':      { label: 'Same ID photo was used by another account', priority: 80 },
+  'faces-differ':   { label: 'Faces on the ID and selfie look different', priority: 50 },
+  'possible-spoof': { label: 'Selfie may be a photo of a photo or a screen', priority: 40 },
+  'looks-young':    { label: 'AI age guess is under 23: check the date of birth carefully', priority: 30 },
+  'many-attempts':  { label: 'Has submitted several times', priority: 20 },
+  'ai-unavailable': { label: 'AI checks did not run', priority: 10 },
+};
+const ID_MAX_PER_DAY = 3;
+const ID_MAX_TOTAL = 5;
+const retakeTries = new Map(); // userId -> { n, reset }: limits photos sent back for a retake
+
 // The AI face-match score is only a rough hint, so moderators see a label rather than a number.
 const matchLabel = s => s == null ? 'no face found to compare' : s >= 0.6 ? 'likely the same person' : s >= 0.3 ? 'unsure' : 'likely different people';
 
@@ -270,7 +286,13 @@ app.post('/api/id-check', requireAuth, express.raw({ type: 'application/octet-st
   if (!ID_CHECK_ON || idOk(u)) return res.json({ status: 'verified' });
   if (u.id_check === 'pending') return res.json({ status: 'pending' });
   if (u.id_check === 'rejected') return res.status(403).json({ error: 'Your ID check was not approved.' });
-  if (q.recentIdChecks.get(u.id).n >= 3) return res.status(429).json({ error: 'Too many attempts today. Please try again tomorrow.' });
+  if (q.recentIdChecks.get(u.id).n >= ID_MAX_PER_DAY) return res.status(429).json({ error: 'Too many attempts today. Please try again tomorrow.' });
+
+  const total = q.totalIdChecks.get(u.id).n;
+  if (total >= ID_MAX_TOTAL) return res.status(403).json({ error: "You've reached the maximum number of ID attempts. Please contact support." });
+  const now = Date.now();
+  const rt = retakeTries.get(u.id);
+  if (rt && rt.reset > now && rt.n >= 10) return res.status(429).json({ error: 'Too many attempts. Please try again in an hour.' });
 
   const body = req.body;
   if (!Buffer.isBuffer(body) || body.length < 8) return res.status(400).json({ error: 'No photos received.' });
@@ -280,22 +302,52 @@ app.post('/api/id-check', requireAuth, express.raw({ type: 'application/octet-st
   if (docLen > body.length - 4 || !isJpeg(doc)) return res.status(400).json({ error: 'The ID photo could not be read. Please try again.' });
   if (!isJpeg(selfie)) return res.status(400).json({ error: 'The selfie could not be read. Please try again.' });
 
-  // AI hints for the moderator. If the AI is unavailable the submission still goes to a moderator.
-  let ai = { docFaces: null, selfieFaces: null, selfieAge: null, similarity: null };
+  let ai = null;
   try {
     ai = await ageCheck.compareIdToSelfie(doc, selfie);
   } catch (err) {
-    console.error('[id-check] AI comparison failed', err);
+    console.error('[id-check] AI checks failed', err);
   }
-  if (ai.selfieFaces === 0) return res.json({ status: 'retry', message: "We couldn't see your face in the selfie. Please retake it in good light." });
-  if (ai.docFaces === 0) return res.json({ status: 'retry', message: "We couldn't see the photo on your ID. Retake it flat, in good light, with the whole ID in the frame." });
 
-  const { lastInsertRowid } = q.addIdCheck.run(u.id, ai.similarity, ai.selfieAge, ai.docFaces);
+  // 1. Obviously unusable photos: send back for a retake (no moderator needed, doesn't use up an attempt).
+  const retake = message => {
+    const cur = retakeTries.get(u.id);
+    retakeTries.set(u.id, cur && cur.reset > now ? { n: cur.n + 1, reset: cur.reset } : { n: 1, reset: now + 3600e3 });
+    console.log(`[id-check] user ${u.id}: sent back for retake (${message})`);
+    return res.json({ status: 'retry', message });
+  };
+  if (ai) {
+    if (!ai.docOk || Math.max(ai.docWidth, ai.docHeight) < 600)
+      return retake('The ID photo is too small or blurry. Retake it closer, with the whole ID filling the frame.');
+    if (ai.docFaces === 0)
+      return retake("We couldn't see the photo on your ID. Retake it flat, in good light, with the whole ID in the frame.");
+    if (!ai.selfieOk || ai.selfieFaces === 0)
+      return retake("We couldn't see your face in the selfie. Please retake it in good light.");
+    if (ai.selfieFaces > 1) return retake('Only you should be in the selfie. Please retake it.');
+    if (ai.selfieFaceSize < 0.2) return retake('Move closer so your face fills more of the selfie.');
+  }
+
+  // 2. Flags for the moderator.
+  const docHash = crypto.createHash('sha256').update(doc).digest('hex');
+  const flags = [];
+  if (!ai) flags.push('ai-unavailable');
+  else {
+    if (ai.selfieAge != null && ai.selfieAge < 18) flags.push('looks-under-18');
+    else if (ai.selfieAge != null && ai.selfieAge < 23) flags.push('looks-young');
+    if (ai.similarity != null && ai.similarity < 0.3) flags.push('faces-differ');
+    if ((ai.selfieReal != null && ai.selfieReal < 0.3) || (ai.selfieLive != null && ai.selfieLive < 0.5)) flags.push('possible-spoof');
+  }
+  if (q.docHashUsedByOthers.get(docHash, u.id).n > 0) flags.push('id-reused');
+  if (total >= 2) flags.push('many-attempts');
+  const priority = flags.reduce((sum, f) => sum + ID_FLAGS[f].priority, 0);
+
+  const { lastInsertRowid } = q.addIdCheck.run(u.id, ai?.similarity ?? null, ai?.selfieAge ?? null, ai?.docFaces ?? null,
+    JSON.stringify(flags), priority, docHash);
   const checkId = Number(lastInsertRowid);
   idstore.save(checkId, 'document', doc);
   idstore.save(checkId, 'selfie', selfie);
   q.setIdCheck.run('pending', u.id);
-  console.log(`[id-check] user ${u.id} submitted check ${checkId} (match ${ai.similarity?.toFixed(2)}, selfie age ~${ai.selfieAge?.toFixed(0)})`);
+  console.log(`[id-check] user ${u.id} submitted check ${checkId}: flags [${flags.join(', ')}]`);
   res.json({ status: 'pending' });
 });
 
@@ -410,6 +462,8 @@ app.get('/admin/id-checks', requireAdmin, (req, res) => {
   res.json(q.pendingIdChecks.all().map(c => ({
     id: c.id, userId: c.user_id, name: c.name, email: c.email, statedDob: c.dob, statedAge: ageFromDob(c.dob),
     submittedAt: c.submitted_at,
+    priority: c.priority,
+    flags: JSON.parse(c.flags || '[]').map(f => ({ id: f, label: ID_FLAGS[f]?.label || f, serious: (ID_FLAGS[f]?.priority || 0) >= 50 })),
     ai: {
       faceMatch: matchLabel(c.face_match),
       faceMatchScore: c.face_match == null ? null : Math.round(c.face_match * 100) / 100,

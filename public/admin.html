@@ -18,6 +18,10 @@
     .fact { background: #140f18; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
     .fact b { color: var(--text); }
     .warn { color: #f5c451; }
+    .flags { display: flex; flex-wrap: wrap; gap: 6px; }
+    .flag { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #3a2a10; color: #f5c451; }
+    .flag.serious { background: rgba(229,72,77,.18); color: #ff8f93; border: 1px solid rgba(229,72,77,.5); }
+    .check.urgent { border-color: rgba(229,72,77,.6); }
     .decide { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .decide .full { grid-column: 1 / -1; }
     .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -41,6 +45,7 @@
     <div id="main" class="hidden stack">
       <div class="row between"><h2>ID checks waiting <span id="count" class="muted"></span></h2><button id="reload" class="ghost small-btn">Refresh</button></div>
       <p class="muted small">Check that the ID is a real government photo ID, the person in the selfie matches the ID photo, and the date of birth shows 18 or older. Photos are deleted as soon as you decide.</p>
+      <p class="muted small">Unusable photos (no face, blurry, several people) are sent back automatically and never reach this list. Flagged checks are shown first.</p>
       <div id="list" class="stack"></div>
     </div>
   </div>
@@ -91,8 +96,11 @@
       const zoomable = (src, alt) => { const i = el('img', { src, alt }); i.onclick = () => { const z = el('div', { className: 'zoom' }, el('img', { src })); z.onclick = () => z.remove(); document.body.append(z); }; return i; };
       const fact = (label, value, warn) => el('span', { className: 'fact' + (warn ? ' warn' : '') }, label + ': ', el('b', { textContent: value }));
       const ageEst = c.ai.selfieAgeEstimate;
-      const box = el('div', { className: 'check' },
+      const box = el('div', { className: 'check' + (c.flags.some(f => f.serious) ? ' urgent' : '') },
         el('div', { className: 'row between' }, el('strong', { textContent: `${c.name || '(no name yet)'} · ${c.email}` }), el('span', { className: 'muted small', textContent: `Submitted ${c.submittedAt} UTC` })),
+        el('div', { className: 'flags' }, ...(c.flags.length
+          ? c.flags.map(f => el('span', { className: 'flag' + (f.serious ? ' serious' : ''), textContent: '⚑ ' + f.label }))
+          : [el('span', { className: 'muted small', textContent: 'No automatic flags' })])),
         el('div', { className: 'photos' },
           el('figure', {}, zoomable(docUrl, 'ID'), el('figcaption', { textContent: 'ID document (tap to zoom)' })),
           el('figure', {}, zoomable(selfieUrl, 'Selfie'), el('figcaption', { textContent: 'Live selfie' }))),

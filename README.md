@@ -69,6 +69,14 @@ they upload a photo of the ID and take a live selfie, and a moderator approves i
   Only the result, the ID type and the verified date of birth are kept.
 - **Exempt accounts:** emails listed in `ID_CHECK_EXEMPT_EMAILS` (comma-separated) skip both the ID check and the AI
   age check. Set it in the Render dashboard; don't put emails in this repository.
+- **Automatic triage (nobody is ever approved automatically):**
+  - Unusable photos are sent straight back with a hint to retake them, and never reach a moderator: an ID photo
+    that is too small or blurry, no face on the ID, no face or more than one face in the selfie, or a selfie
+    taken from too far away.
+  - The rest go into the queue with flags, most urgent first: AI age guess under 18, the same ID photo used by
+    another account, ID and selfie faces look different, possible photo-of-a-photo selfie, AI age guess under 23,
+    several submissions, AI checks did not run. Serious flags are shown in red.
+  - Limits: 3 submissions a day, 5 in total (after that, contact support), and 10 retakes an hour.
 - A verified ID also counts as passing the AI age check, so people only do one check. `ID_CHECK=off` turns it off.
 - This is manual review. For large volumes or legal compliance, an ID-verification service (Persona, Veriff, Yoti,
   Onfido) can replace the upload step; it would set the same `id_check = 'verified'` result.

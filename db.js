@@ -134,6 +134,15 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_tip_menu_user ON tip_menu(user_id, position);
 `);
 
+// ID-check triage columns (added after the first version)
+const idCheckColumns = new Set(db.prepare('PRAGMA table_info(id_checks)').all().map(c => c.name));
+if (!idCheckColumns.has('flags')) {
+  db.exec(`ALTER TABLE id_checks ADD COLUMN flags TEXT NOT NULL DEFAULT '[]'`); // JSON list of flag ids
+  db.exec(`ALTER TABLE id_checks ADD COLUMN priority INTEGER NOT NULL DEFAULT 0`);
+  db.exec(`ALTER TABLE id_checks ADD COLUMN doc_hash TEXT`);
+  db.exec(`CREATE INDEX IF NOT EXISTS idx_id_checks_hash ON id_checks(doc_hash)`);
+}
+
 // Runs fn inside a transaction: all of it happens, or none of it does.
 function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -188,14 +197,16 @@ const q = {
   // ID checks
   setIdCheck:   db.prepare(`UPDATE users SET id_check = ? WHERE id = ?`),
   setIdVerified: db.prepare(`UPDATE users SET id_check = 'verified', id_verified_at = datetime('now'), dob = ?, age_check = 'passed' WHERE id = ?`),
-  addIdCheck:   db.prepare('INSERT INTO id_checks (user_id, face_match, selfie_age, doc_faces) VALUES (?, ?, ?, ?)'),
+  addIdCheck:   db.prepare('INSERT INTO id_checks (user_id, face_match, selfie_age, doc_faces, flags, priority, doc_hash) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  totalIdChecks: db.prepare('SELECT COUNT(*) AS n FROM id_checks WHERE user_id = ?'),
+  docHashUsedByOthers: db.prepare('SELECT COUNT(DISTINCT user_id) AS n FROM id_checks WHERE doc_hash = ? AND user_id != ?'),
   idCheckById:  db.prepare('SELECT * FROM id_checks WHERE id = ?'),
   latestIdCheck: db.prepare('SELECT * FROM id_checks WHERE user_id = ? ORDER BY id DESC LIMIT 1'),
   recentIdChecks: db.prepare(`SELECT COUNT(*) AS n FROM id_checks WHERE user_id = ? AND submitted_at > datetime('now', '-1 day')`),
   reviewIdCheck: db.prepare(`UPDATE id_checks SET status = ?, reviewed_at = datetime('now'), doc_type = ?, note = ? WHERE id = ? AND status = 'pending'`),
   pendingIdChecks: db.prepare(`
     SELECT c.*, u.name, u.email, u.dob FROM id_checks c JOIN users u ON u.id = c.user_id
-    WHERE c.status = 'pending' ORDER BY c.submitted_at`),
+    WHERE c.status = 'pending' ORDER BY c.priority DESC, c.submitted_at`),
 
   // tokens
   credit:       db.prepare('UPDATE users SET tokens = tokens + ? WHERE id = ?'),

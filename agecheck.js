@@ -128,9 +128,17 @@ async function compareIdToSelfie(docJpeg, selfieJpeg) {
   let similarity = null;
   if (d?.embedding?.length && s?.embedding?.length) similarity = human.match.similarity(d.embedding, s.embedding);
   return {
+    docOk: doc.ok,
+    docWidth: doc.width ?? 0,
+    docHeight: doc.height ?? 0,
     docFaces: doc.ok ? doc.faces.length : 0,
-    selfieFaces: selfie.ok ? selfie.faces.length : 0,
+    selfieOk: selfie.ok,
+    selfieFaces: selfie.ok ? selfie.faces.filter(f => f.score >= 0.6).length : 0,
+    // how much of the selfie the face fills (0..1), to catch people standing far away
+    selfieFaceSize: s ? Math.min(s.box[2], s.box[3]) / Math.min(selfie.width, selfie.height) : 0,
     selfieAge: s?.age ?? null,
+    selfieReal: s?.real ?? null,   // anti-spoofing: low means it may be a photo of a photo or a screen
+    selfieLive: s?.live ?? null,
     docAge: d?.age ?? null,
     similarity,
   };

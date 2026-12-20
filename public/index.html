@@ -28,6 +28,7 @@
               <li>You are 18 or older, and so is everyone on your camera.</li>
               <li>No recording, screenshots or sharing of other users.</li>
               <li>Consent comes first. If someone skips you or says no, move on.</li>
+          <li>Nudity and sexual content only in categories marked <b>18+ Explicit</b>.</li>
               <li>No harassment, hate, threats, or soliciting money.</li>
               <li>Report anyone who looks underage or breaks these rules.</li>
             </ul>
@@ -89,7 +90,7 @@
           <p class="muted">Meet someone new, face to face. Your camera stays hidden until you choose to show it.</p>
           <p class="online"><span class="dot"></span><span id="online-count">…</span></p>
         </div>
-        <button id="start-btn" class="primary big">Start video dating</button>
+        <button id="start-btn" class="primary big">Choose a category</button>
         <p id="start-note" class="muted small"></p>
       </div>
 
@@ -114,6 +115,15 @@
     </div>
   </section>
 
+  <!-- Category picker -->
+  <section id="categories" class="screen">
+    <div class="card narrow wide">
+      <div class="row between"><h2>Pick a category</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <p class="muted small">You'll only be matched with people in the same category.</p>
+      <div id="category-list" class="category-list"></div>
+    </div>
+  </section>
+
   <!-- Matches -->
   <section id="matches-screen" class="screen">
     <div class="card narrow">
@@ -133,6 +143,7 @@
           <li>You are 18 or older, and so is everyone on your camera.</li>
           <li>No recording, screenshots or sharing of other users.</li>
           <li>Consent comes first. If someone skips you or says no, move on.</li>
+          <li>Nudity and sexual content only in categories marked <b>18+ Explicit</b>.</li>
           <li>No harassment, hate, threats, or soliciting money.</li>
           <li>Report anyone who looks underage or breaks these rules.</li>
         </ul>
@@ -206,6 +217,7 @@
             <div id="p-cam" class="small badge">Camera hidden</div>
           </div>
           <div id="liked-badge" class="liked-badge hidden">♥ They liked you</div>
+          <div id="cat-chip" class="cat-chip hidden"></div>
         </div>
         <div class="local-wrap">
           <video id="local" autoplay playsinline muted></video>
@@ -240,13 +252,30 @@
       <h3>Report this person</h3>
       <p class="muted small">They will be disconnected and blocked from matching with you again.</p>
       <label class="check"><input type="radio" name="reason" value="underage" checked /> Looks under 18</label>
-      <label class="check"><input type="radio" name="reason" value="non-consensual" /> Unwanted or explicit behavior</label>
+      <label class="check"><input type="radio" name="reason" value="non-consensual" /> Unwanted or non-consensual behavior</label>
+      <label class="check" id="reason-sfw"><input type="radio" name="reason" value="explicit-in-sfw" /> Nudity or sexual content (not allowed in this category)</label>
       <label class="check"><input type="radio" name="reason" value="harassment" /> Harassment or hate</label>
       <label class="check"><input type="radio" name="reason" value="scam" /> Scam or asking for money</label>
       <label class="check"><input type="radio" name="reason" value="other" /> Something else</label>
       <div class="row end">
         <button value="cancel" class="ghost">Cancel</button>
         <button value="submit" class="danger">Report &amp; block</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Explicit category consent -->
+  <dialog id="explicit-dialog">
+    <form method="dialog">
+      <h3 id="explicit-title"></h3>
+      <p class="muted small">This category is <b>18+ Explicit</b>: nudity and sexual content are allowed here. Before you join, please confirm:</p>
+      <label class="check"><input type="checkbox" class="consent" /> I'm 18 or older and I want to see explicit content.</label>
+      <label class="check"><input type="checkbox" class="consent" /> I'll respect the other person's limits and stop if they say so.</label>
+      <label class="check"><input type="checkbox" class="consent" /> I won't record, screenshot or share anything.</label>
+      <p class="muted small">Your camera still starts hidden with each new person.</p>
+      <div class="row end">
+        <button value="cancel" class="ghost" formnovalidate>Cancel</button>
+        <button value="enter" class="primary" id="explicit-enter" disabled>Enter</button>
       </div>
     </form>
   </dialog>

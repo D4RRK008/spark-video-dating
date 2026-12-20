@@ -22,6 +22,22 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - Moderation API (set `ADMIN_KEY`, send it as the `x-admin-key` header):
   `GET /admin/reports`, `POST /admin/users/:id/status` with `{"status":"active"|"suspended"|"banned"}`
 
+## Categories
+People pick a category before video dating and are only matched within it. The list is in `categories.js`
+(edit it to rename, add or remove categories):
+
+| Category | Content |
+|---|---|
+| 💬 Just chatting | Clothes stay on |
+| 😏 Flirty | Suggestive, no nudity |
+| 🔥 Spicy (18+ Explicit) | Nudity and sexual content allowed |
+| ⛓️ Kink-friendly (18+ Explicit) | Kinks and fetishes, limits discussed first |
+
+- Explicit categories need a 3-point consent checklist each session, and the server refuses to match anyone in one
+  without it. Cameras still start hidden with each new person.
+- In no-nudity categories, "Nudity or sexual content" is a report reason; every report records its category.
+- `EXPLICIT_CATEGORIES=off` hides the explicit categories (for example if a payment provider or app store requires it).
+
 ## AI face age check
 Before their first video date, each person takes a live selfie. Spark's own server estimates their age from it
 (the open-source [Human](https://github.com/vladmandic/human) library on TensorFlow.js; no third party sees the photo).

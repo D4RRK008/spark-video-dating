@@ -8,6 +8,7 @@ const { Server } = require('socket.io');
 const fs = require('fs');
 const { q, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
 const ageCheck = require('./agecheck');
+const ALL_CATEGORIES = require('./categories');
 
 const PORT = process.env.PORT || 3000;
 const MIN_AGE = 18;
@@ -16,6 +17,11 @@ const SECURE_COOKIE = process.env.NODE_ENV === 'production';
 // Auto-suspend pending moderator review when this many different people report someone.
 const SUSPEND_AFTER_REPORTS = 3;
 const SUSPEND_AFTER_UNDERAGE_REPORTS = 2;
+
+// ---- Categories ----------------------------------------------------------------
+const EXPLICIT_ON = process.env.EXPLICIT_CATEGORIES !== 'off';
+const CATEGORIES = ALL_CATEGORIES.filter(c => EXPLICIT_ON || !c.explicit);
+const categoryById = id => CATEGORIES.find(c => c.id === id);
 
 // ---- AI face age check (AGE_CHECK=off to disable) ----------------------------
 const AGE_CHECK_ON = process.env.AGE_CHECK !== 'off';
@@ -168,6 +174,12 @@ app.put('/api/profile', requireAuth, (req, res) => {
 
 app.get('/api/stats', requireAuth, (req, res) => res.json({ online: live.size }));
 
+app.get('/api/categories', requireAuth, (req, res) => {
+  const counts = {};
+  for (const e of live.values()) if (e.category) counts[e.category] = (counts[e.category] || 0) + 1;
+  res.json(CATEGORIES.map(c => ({ ...c, online: counts[c.id] || 0 })));
+});
+
 app.get('/api/matches', requireAuth, (req, res) => {
   res.json(q.matches.all(req.user.id).map(m => ({ ...publicProfile(m), matchedAt: m.matched_at })));
 });
@@ -298,7 +310,7 @@ function wants(x, y) {
 }
 
 function compatible(a, b) {
-  return a.user.id !== b.user.id &&
+  return a.user.id !== b.user.id && a.category && a.category === b.category &&
     a.lastPartner !== b.user.id && b.lastPartner !== a.user.id &&
     !q.blockedEither.get(a.user.id, b.user.id, b.user.id, a.user.id) &&
     wants(a.user, b.user) && wants(b.user, a.user);
@@ -323,6 +335,7 @@ function findMatch(entry) {
   entry.user = q.userById.get(entry.user.id); // pick up profile edits
   if (!entry.user || entry.user.status !== 'active') return kickUser(entry.user?.id, 'Your account is not active.');
   if (!ageOk(entry.user)) return kickUser(entry.user.id, 'Please complete the age check first.');
+  if (!categoryById(entry.category)) return entry.socket.emit('pick-category');
   const idx = queue.findIndex(id => {
     const other = live.get(id);
     return other && !other.partner && compatible(entry, other);
@@ -336,8 +349,9 @@ function findMatch(entry) {
   entry.partner = other.user.id;
   other.partner = entry.user.id;
   const alreadyLikedYou = (a, b) => !!q.likes.get(a.user.id, b.user.id);
-  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true });
-  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false });
+  const category = categoryById(entry.category);
+  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category });
+  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category });
   // Likes persist, so a person who liked you before still shows as liking you.
   if (alreadyLikedYou(entry, other)) other.socket.emit('partner-liked');
   if (alreadyLikedYou(other, entry)) entry.socket.emit('partner-liked');
@@ -372,13 +386,26 @@ io.on('connection', socket => {
     existing.socket.emit('kicked', 'You opened Spark somewhere else.');
     existing.socket.disconnect(true);
   }
-  const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false };
+  const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false, category: null };
   live.set(userId, entry);
   let lastMsg = 0;
 
   const partnerOf = () => entry.partner && live.get(entry.partner);
 
-  socket.on('find', () => { if (!entry.partner) findMatch(entry); });
+  // find: { category, explicitConsent } picks a category (explicit ones need consent); omitted keeps the current one.
+  socket.on('find', opts => {
+    if (opts && typeof opts === 'object' && 'category' in opts) {
+      const c = categoryById(opts.category);
+      if (!c) return socket.emit('pick-category');
+      if (c.explicit && opts.explicitConsent !== true) return socket.emit('pick-category');
+      if (entry.category !== c.id) {
+        removeFromQueue(userId);
+        endPair(entry);
+        entry.category = c.id;
+      }
+    }
+    if (!entry.partner) findMatch(entry);
+  });
   socket.on('stop', () => { removeFromQueue(userId); endPair(entry); });
   socket.on('next', () => { endPair(entry); findMatch(entry); });
 
@@ -408,8 +435,8 @@ io.on('connection', socket => {
   socket.on('report', reason => {
     const p = partnerOf();
     if (!p) return;
-    const r = ['underage', 'non-consensual', 'harassment', 'scam', 'other'].includes(reason) ? reason : 'other';
-    q.addReport.run(userId, p.user.id, r);
+    const r = ['underage', 'non-consensual', 'explicit-in-sfw', 'harassment', 'scam', 'other'].includes(reason) ? reason : 'other';
+    q.addReport.run(userId, p.user.id, r, entry.category);
     q.addBlock.run(userId, p.user.id);
     console.log(`[REPORT] user ${userId} reported user ${p.user.id} (${r})`);
     endPair(entry);

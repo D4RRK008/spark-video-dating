@@ -21,6 +21,8 @@ let cameraOn = false;
 let micOn = true;
 let inMatch = false;
 let partner = null;
+let category = null;          // the category picked for this session
+let explicitConsent = false;  // confirmed the explicit-category checklist this session
 
 // ---- Utilities ---------------------------------------------------------------
 function show(screen) {
@@ -153,7 +155,7 @@ async function refreshMenu() {
   }
 }
 
-$('start-btn').onclick = startDating;
+$('start-btn').onclick = openCategories;
 $('tile-profile').onclick = () => openProfile();
 $('tile-matches').onclick = openMatches;
 $('tile-safety').onclick = () => show('safety');
@@ -198,8 +200,59 @@ function openAccount() {
   show('account');
 }
 
+// ---- Category picker ------------------------------------------------------------
+async function openCategories() {
+  show('categories');
+  const list = $('category-list');
+  list.innerHTML = '<p class="muted small">Loading…</p>';
+  let cats;
+  try { cats = await api('GET', '/api/categories'); } catch { list.innerHTML = '<p class="error">Could not load categories.</p>'; return; }
+  list.innerHTML = '';
+  for (const c of cats) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cat-card' + (c.explicit ? ' explicit' : '');
+    btn.dataset.id = c.id;
+    const top = document.createElement('div'); top.className = 'cat-top';
+    const icon = document.createElement('span'); icon.className = 'cat-icon'; icon.textContent = c.icon;
+    top.append(icon);
+    if (c.explicit) { const b = document.createElement('span'); b.className = 'badge-18'; b.textContent = '18+ Explicit'; top.append(b); }
+    const name = document.createElement('span'); name.className = 'cat-name'; name.textContent = c.name;
+    const desc = document.createElement('span'); desc.className = 'cat-desc'; desc.textContent = c.description;
+    const online = document.createElement('span'); online.className = 'cat-online' + (c.online === 0 ? ' empty' : '');
+    online.innerHTML = '<span class="dot"></span>';
+    online.append(c.online === 0 ? 'Nobody here yet' : `${c.online} here now`);
+    btn.append(top, name, desc, online);
+    btn.onclick = () => pickCategory(c);
+    list.appendChild(btn);
+  }
+}
+
+function pickCategory(c) {
+  if (!c.explicit) {
+    category = c; explicitConsent = false;
+    localStorage.setItem('spark-category', c.id);
+    return startDating();
+  }
+  const dlg = $('explicit-dialog');
+  $('explicit-title').textContent = `${c.icon} Enter ${c.name}?`;
+  dlg.querySelectorAll('.consent').forEach(x => (x.checked = false));
+  $('explicit-enter').disabled = true;
+  dlg.onclose = () => {
+    if (dlg.returnValue !== 'enter') return;
+    category = c; explicitConsent = true;
+    localStorage.setItem('spark-category', c.id);
+    startDating();
+  };
+  dlg.showModal();
+}
+$('explicit-dialog').addEventListener('change', () => {
+  $('explicit-enter').disabled = ![...$('explicit-dialog').querySelectorAll('.consent')].every(x => x.checked);
+});
+
 // Camera -> (age check if needed) -> video
 async function startDating() {
+  if (!category) return openCategories();
   try { me = await api('GET', '/api/me'); } catch (ex) { if (ex.status === 401) { setMode('login'); return show('auth'); } }
   if (me.status !== 'active') return openMenu('Your account is suspended while our team reviews reports.');
   if (!localStream) {
@@ -246,6 +299,10 @@ $('save').onclick = async () => {
 
 function startVideo() {
   setCamera(false);
+  $('cat-chip').textContent = `${category.icon} ${category.name}`;
+  $('cat-chip').classList.toggle('explicit', !!category.explicit);
+  $('cat-chip').classList.remove('hidden');
+  $('reason-sfw').classList.toggle('hidden', !!category.explicit);
   show('chat');
   loadMatches();
   connect();
@@ -448,7 +505,8 @@ function connect() {
   socket = io({ reconnection: true });
   searchingUI('Connecting…');
 
-  socket.on('connect', () => socket.emit('find'));
+  socket.on('connect', () => socket.emit('find', { category: category.id, explicitConsent }));
+  socket.on('pick-category', () => { leaveVideo(); openCategories(); });
   socket.on('connect_error', err => {
     socket.disconnect();
     leaveVideo();

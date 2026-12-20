@@ -67,6 +67,8 @@ db.exec(`
 
 // Migrations for databases created before a column existed.
 const userColumns = new Set(db.prepare('PRAGMA table_info(users)').all().map(c => c.name));
+const reportColumns = new Set(db.prepare('PRAGMA table_info(reports)').all().map(c => c.name));
+if (!reportColumns.has('category')) db.exec('ALTER TABLE reports ADD COLUMN category TEXT');
 if (!userColumns.has('age_check')) {
   // none | passed | review | failed
   db.exec(`ALTER TABLE users ADD COLUMN age_check TEXT NOT NULL DEFAULT 'none'`);
@@ -130,7 +132,7 @@ const q = {
       AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = a.liker_id AND k.blocked_id = u.id)
                                                OR (k.blocker_id = u.id AND k.blocked_id = a.liker_id))
     ORDER BY matched_at DESC`),
-  addReport:    db.prepare('INSERT INTO reports (reporter_id, reported_id, reason) VALUES (?, ?, ?)'),
+  addReport:    db.prepare('INSERT INTO reports (reporter_id, reported_id, reason, category) VALUES (?, ?, ?, ?)'),
   openReporters: db.prepare(`SELECT COUNT(DISTINCT reporter_id) AS n FROM reports WHERE reported_id = ? AND resolved = 0`),
   underageReporters: db.prepare(`SELECT COUNT(DISTINCT reporter_id) AS n FROM reports WHERE reported_id = ? AND resolved = 0 AND reason = 'underage'`),
   listReports: db.prepare(`

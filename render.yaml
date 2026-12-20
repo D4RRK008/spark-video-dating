@@ -46,5 +46,7 @@ services:
         value: production
       - key: SITE_BANNER
         value: "TEST SITE: data here is temporary"
+      - key: PAYMENTS_PROVIDER
+        value: test            # free test tokens; never set this on the production service
       - key: ADMIN_KEY
         generateValue: true

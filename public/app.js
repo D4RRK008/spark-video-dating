@@ -23,6 +23,8 @@ let inMatch = false;
 let partner = null;
 let category = null;          // the category picked for this session
 let explicitConsent = false;  // confirmed the explicit-category checklist this session
+let partnerTipMenu = [];      // the current partner's tip menu
+let tokenInfo = null;         // packages, payment mode and limits from /api/tokens
 
 // ---- Utilities ---------------------------------------------------------------
 function show(screen) {
@@ -124,6 +126,7 @@ const AGE_LABEL = { passed: 'Passed ✓', none: 'Not done yet', review: 'Waiting
 
 function openMenu(message) {
   leaveVideo();
+  setBalance(me.tokens ?? 0);
   $('menu-name').textContent = me.name;
   $('menu-account').textContent = (me.name || '?').trim().charAt(0).toUpperCase();
   const SEEKING_LABEL = { everyone: 'everyone', woman: 'women', man: 'men', nonbinary: 'nonbinary people' };
@@ -160,6 +163,8 @@ $('tile-profile').onclick = () => openProfile();
 $('tile-matches').onclick = openMatches;
 $('tile-safety').onclick = () => show('safety');
 $('tile-account').onclick = openAccount;
+$('tile-tokens').onclick = openTokens;
+$('menu-balance').onclick = openTokens;
 $('menu-account').onclick = openAccount;
 $('profile-back').onclick = () => (me.profileComplete ? openMenu() : null);
 document.querySelectorAll('.to-menu').forEach(b => (b.onclick = () => openMenu()));
@@ -198,6 +203,193 @@ function openAccount() {
   $('acct-age').textContent = AGE_LABEL[me.ageCheck] || me.ageCheck;
   $('acct-status').textContent = me.status === 'active' ? 'Active' : me.status[0].toUpperCase() + me.status.slice(1);
   show('account');
+}
+
+// ---- Tokens & tip menu -------------------------------------------------------------
+function setBalance(n) {
+  if (me) me.tokens = n;
+  document.querySelectorAll('.bal').forEach(el => (el.textContent = n.toLocaleString()));
+}
+
+const money = (cents, currency) =>
+  new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(cents / 100);
+
+async function loadTokenInfo() {
+  tokenInfo = await api('GET', '/api/tokens');
+  setBalance(tokenInfo.balance);
+  return tokenInfo;
+}
+
+function renderPackages(container, msgEl) {
+  container.innerHTML = '';
+  for (const p of tokenInfo.packages) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'pkg';
+    b.disabled = tokenInfo.provider === 'off';
+    b.innerHTML = '<span class="amt"></span><span class="price"></span>';
+    b.querySelector('.amt').textContent = `🪙 ${p.tokens.toLocaleString()}`;
+    b.querySelector('.price').textContent = money(p.priceCents, tokenInfo.currency);
+    if (p.tag) { const t = document.createElement('span'); t.className = 'tag'; t.textContent = p.tag; b.append(t); }
+    b.onclick = () => buyPackage(p, b, msgEl);
+    container.appendChild(b);
+  }
+}
+
+async function buyPackage(p, btn, msgEl) {
+  btn.disabled = true;
+  msgEl.className = 'small';
+  msgEl.textContent = 'Processing…';
+  try {
+    const r = await api('POST', '/api/tokens/buy', { packageId: p.id });
+    if (r.status === 'redirect') { location.href = r.url; return; } // real payment providers
+    setBalance(r.balance);
+    msgEl.className = 'small ok-text';
+    msgEl.textContent = `Added ${p.tokens.toLocaleString()} tokens.`;
+    if ($('tokens-screen').classList.contains('active')) renderHistory();
+  } catch (ex) {
+    msgEl.className = 'small err-text';
+    msgEl.textContent = ex.message;
+  } finally {
+    btn.disabled = tokenInfo.provider === 'off';
+  }
+}
+
+async function openTokens() {
+  show('tokens-screen');
+  $('buy-msg').textContent = '';
+  $('menu-save-msg').textContent = '';
+  $('history').innerHTML = '<li class="muted small">Loading…</li>';
+  try { await loadTokenInfo(); } catch { $('buy-msg').textContent = 'Could not load tokens.'; return; }
+  const note = $('pay-note');
+  note.classList.toggle('hidden', tokenInfo.provider !== 'test' && tokenInfo.provider !== 'off');
+  note.textContent = tokenInfo.provider === 'test' ? 'Test mode: no money is charged and tokens are free.'
+    : tokenInfo.provider === 'off' ? 'Buying tokens is coming soon.' : '';
+  renderPackages($('packages'), $('buy-msg'));
+  renderMenuEditor(tokenInfo.menu);
+  renderHistory(tokenInfo.history);
+}
+
+function menuRow(item = { label: '', tokens: '', explicit: false }) {
+  const row = document.createElement('div');
+  row.className = 'menu-item';
+  const label = document.createElement('input');
+  label.maxLength = 60; label.placeholder = 'e.g. Say my name'; label.value = item.label; label.className = 'mi-label';
+  const tokens = document.createElement('input');
+  tokens.type = 'number'; tokens.min = 1; tokens.max = tokenInfo.limits.maxItemTokens; tokens.placeholder = 'Tokens';
+  tokens.value = item.tokens; tokens.className = 'mi-tokens';
+  const ex = document.createElement('label'); ex.className = 'check';
+  ex.innerHTML = '<input type="checkbox" class="mi-explicit" /> 18+';
+  ex.querySelector('input').checked = !!item.explicit;
+  const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '✕'; x.title = 'Remove';
+  x.onclick = () => row.remove();
+  row.append(label, tokens, ex, x);
+  return row;
+}
+
+function renderMenuEditor(items) {
+  const box = $('menu-items');
+  box.innerHTML = '';
+  items.forEach(i => box.appendChild(menuRow(i)));
+  if (!items.length) box.appendChild(menuRow());
+}
+
+$('add-item').onclick = () => {
+  if ($('menu-items').children.length >= tokenInfo.limits.maxMenuItems) {
+    $('menu-save-msg').className = 'small err-text';
+    $('menu-save-msg').textContent = `Up to ${tokenInfo.limits.maxMenuItems} items.`;
+    return;
+  }
+  $('menu-items').appendChild(menuRow());
+};
+
+$('save-menu').onclick = async () => {
+  const items = [...$('menu-items').children]
+    .map(r => ({ label: r.querySelector('.mi-label').value.trim(), tokens: r.querySelector('.mi-tokens').value, explicit: r.querySelector('.mi-explicit').checked }))
+    .filter(i => i.label || i.tokens);
+  const msg = $('menu-save-msg');
+  try {
+    const r = await api('PUT', '/api/tip-menu', { items });
+    renderMenuEditor(r.menu);
+    msg.className = 'small ok-text';
+    msg.textContent = r.menu.length ? 'Tip menu saved.' : 'Tip menu cleared.';
+  } catch (ex) {
+    msg.className = 'small err-text';
+    msg.textContent = ex.message;
+  }
+};
+
+async function renderHistory(history) {
+  if (!history) history = (await loadTokenInfo()).history;
+  const ul = $('history');
+  ul.innerHTML = '';
+  if (!history.length) { ul.innerHTML = '<li class="muted small">Nothing yet.</li>'; return; }
+  for (const h of history) {
+    const li = document.createElement('li');
+    const what = document.createElement('span');
+    const who = h.other_name || 'a deleted user';
+    what.textContent = h.kind === 'purchase' ? 'Bought tokens'
+      : h.kind === 'tip_sent' ? `Tip to ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
+      : h.kind === 'tip_received' ? `Tip from ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
+      : h.note || 'Adjustment';
+    const amt = document.createElement('span');
+    amt.className = h.amount > 0 ? 'plus' : 'minus';
+    amt.textContent = (h.amount > 0 ? '+' : '') + h.amount.toLocaleString();
+    li.append(what, amt);
+    ul.appendChild(li);
+  }
+}
+
+// ---- Tipping during a video date --------------------------------------------------
+async function openTip() {
+  if (!inMatch) return;
+  if (!tokenInfo) { try { await loadTokenInfo(); } catch {} }
+  $('tip-name').textContent = partner?.name || '';
+  $('tip-msg').textContent = '';
+  $('tip-buy').classList.add('hidden');
+  $('tip-amount').value = '';
+  const list = $('tip-menu-list');
+  list.innerHTML = '';
+  if (!partnerTipMenu.length) list.innerHTML = `<p class="muted small">${partner?.name || 'They'} hasn't set up a tip menu. You can still send a custom tip.</p>`;
+  for (const item of partnerTipMenu) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'tip-item';
+    b.innerHTML = '<span class="what"></span><span class="cost"></span>';
+    b.querySelector('.what').textContent = item.label;
+    b.querySelector('.cost').textContent = `🪙 ${item.tokens.toLocaleString()}`;
+    b.onclick = () => sendTip({ itemId: item.id }, item.tokens, item.label);
+    list.appendChild(b);
+  }
+  $('tip-dialog').showModal();
+}
+$('tip-btn').onclick = openTip;
+$('tip-custom').onclick = () => {
+  const n = Math.floor(Number($('tip-amount').value));
+  if (!(n >= 1)) { $('tip-msg').className = 'small err-text'; $('tip-msg').textContent = 'Enter how many tokens to send.'; return; }
+  sendTip({ amount: n }, n, null);
+};
+
+function sendTip(payload, amount, label) {
+  if (!socket) return;
+  const msg = $('tip-msg');
+  msg.className = 'small';
+  msg.textContent = 'Sending…';
+  socket.emit('tip', payload, res => {
+    if (!res?.ok) {
+      msg.className = 'small err-text';
+      msg.textContent = res?.error || 'Tip failed.';
+      if (res?.needTokens && tokenInfo && tokenInfo.provider !== 'off') {
+        renderPackages($('tip-packages'), msg);
+        $('tip-buy').classList.remove('hidden');
+      }
+      return;
+    }
+    setBalance(res.balance);
+    msg.className = 'small ok-text';
+    msg.textContent = `Sent ${amount.toLocaleString()} tokens.`;
+    addMsg(`🪙 You tipped ${amount.toLocaleString()} tokens${label ? ` · ${label}` : ''}`, 'tipmsg');
+  });
 }
 
 // ---- Category picker ------------------------------------------------------------
@@ -480,7 +672,8 @@ async function flushIce() {
 // ---- Socket: matching lifecycle ----------------------------------------------
 function setInMatch(on) {
   inMatch = on;
-  ['like-btn', 'report-btn', 'chat-input', 'send-btn'].forEach(id => ($(id).disabled = !on));
+  ['like-btn', 'tip-btn', 'report-btn', 'chat-input', 'send-btn'].forEach(id => ($(id).disabled = !on));
+  if (!on && $('tip-dialog').open) $('tip-dialog').close();
   $('partner-card').classList.toggle('hidden', !on);
   $('liked-badge').classList.add('hidden');
   $('like-btn').classList.remove('done');
@@ -524,8 +717,10 @@ function connect() {
 
   socket.on('searching', () => searchingUI());
 
-  socket.on('matched', async ({ partner: p, initiator }) => {
+  socket.on('matched', async ({ partner: p, initiator, tipMenu }) => {
     partner = p;
+    partnerTipMenu = tipMenu || [];
+    $('p-tipmenu').classList.toggle('hidden', !partnerTipMenu.length);
     setCamera(false);
     setInMatch(true);
     $('messages').innerHTML = '';
@@ -568,6 +763,12 @@ function connect() {
   });
 
   socket.on('chat', text => addMsg(text, 'them'));
+  socket.on('balance', n => setBalance(n));
+  socket.on('tipped', t => {
+    const what = `${t.amount.toLocaleString()} tokens${t.label ? ` · ${t.label}` : ''}`;
+    addMsg(`🪙 ${t.from} tipped you ${what}`, 'tipmsg');
+    toast(`🪙 ${t.from} tipped you ${t.amount.toLocaleString()}!`);
+  });
   socket.on('partner-liked', () => $('liked-badge').classList.remove('hidden'));
   socket.on('mutual', p => {
     toast(`It's a match with ${p.name}! ♥`);

@@ -74,6 +74,59 @@ if (!userColumns.has('age_check')) {
   db.exec(`ALTER TABLE users ADD COLUMN age_check TEXT NOT NULL DEFAULT 'none'`);
   db.exec(`ALTER TABLE users ADD COLUMN age_checked_at TEXT`);
 }
+if (!userColumns.has('tokens')) {
+  db.exec(`ALTER TABLE users ADD COLUMN tokens INTEGER NOT NULL DEFAULT 0 CHECK (tokens >= 0)`);
+}
+
+db.exec(`
+  -- Every change to a token balance, so balances can always be audited.
+  CREATE TABLE IF NOT EXISTS token_ledger (
+    id          INTEGER PRIMARY KEY,
+    user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    amount      INTEGER NOT NULL,          -- + credit, - debit
+    kind        TEXT NOT NULL,             -- purchase | tip_sent | tip_received | adjustment
+    other_user  INTEGER,                   -- the other side of a tip
+    order_id    INTEGER,
+    note        TEXT,
+    created_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+  CREATE INDEX IF NOT EXISTS idx_ledger_user ON token_ledger(user_id, id);
+  CREATE TABLE IF NOT EXISTS token_orders (
+    id           INTEGER PRIMARY KEY,
+    user_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    package_id   TEXT NOT NULL,
+    tokens       INTEGER NOT NULL,
+    price_cents  INTEGER NOT NULL,
+    currency     TEXT NOT NULL,
+    provider     TEXT NOT NULL,
+    provider_ref TEXT,
+    status       TEXT NOT NULL DEFAULT 'pending',  -- pending | paid | failed
+    created_at   TEXT NOT NULL DEFAULT (datetime('now')),
+    paid_at      TEXT
+  );
+  CREATE TABLE IF NOT EXISTS tip_menu (
+    id        INTEGER PRIMARY KEY,
+    user_id   INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    label     TEXT NOT NULL,
+    tokens    INTEGER NOT NULL,
+    explicit  INTEGER NOT NULL DEFAULT 0,  -- only shown in 18+ Explicit categories
+    position  INTEGER NOT NULL DEFAULT 0
+  );
+  CREATE INDEX IF NOT EXISTS idx_tip_menu_user ON tip_menu(user_id, position);
+`);
+
+// Runs fn inside a transaction: all of it happens, or none of it does.
+function transaction(fn) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const result = fn();
+    db.exec('COMMIT');
+    return result;
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+}
 
 // ---- Passwords (scrypt) ------------------------------------------------------
 function hashPassword(pw) {
@@ -113,6 +166,22 @@ db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
 
 // ---- Queries ----------------------------------------------------------------
 const q = {
+  // tokens
+  credit:       db.prepare('UPDATE users SET tokens = tokens + ? WHERE id = ?'),
+  debit:        db.prepare('UPDATE users SET tokens = tokens - :amount WHERE id = :id AND tokens >= :amount'),
+  balance:      db.prepare('SELECT tokens FROM users WHERE id = ?'),
+  addLedger:    db.prepare('INSERT INTO token_ledger (user_id, amount, kind, other_user, order_id, note) VALUES (?, ?, ?, ?, ?, ?)'),
+  ledger: db.prepare(`SELECT l.amount, l.kind, l.note, l.created_at, u.name AS other_name
+    FROM token_ledger l LEFT JOIN users u ON u.id = l.other_user WHERE l.user_id = ? ORDER BY l.id DESC LIMIT 30`),
+  createOrder:  db.prepare('INSERT INTO token_orders (user_id, package_id, tokens, price_cents, currency, provider) VALUES (?, ?, ?, ?, ?, ?)'),
+  orderById:    db.prepare('SELECT * FROM token_orders WHERE id = ?'),
+  markOrderPaid: db.prepare(`UPDATE token_orders SET status = 'paid', provider_ref = ?, paid_at = datetime('now') WHERE id = ? AND status = 'pending'`),
+  recentOrders: db.prepare(`SELECT o.*, u.email FROM token_orders o LEFT JOIN users u ON u.id = o.user_id ORDER BY o.id DESC LIMIT 200`),
+  tipMenu:      db.prepare('SELECT id, label, tokens, explicit FROM tip_menu WHERE user_id = ? ORDER BY position, id'),
+  clearTipMenu: db.prepare('DELETE FROM tip_menu WHERE user_id = ?'),
+  addTipItem:   db.prepare('INSERT INTO tip_menu (user_id, label, tokens, explicit, position) VALUES (?, ?, ?, ?, ?)'),
+  tipItem:      db.prepare('SELECT id, label, tokens, explicit FROM tip_menu WHERE id = ? AND user_id = ?'),
+
   userByEmail:  db.prepare('SELECT * FROM users WHERE email = ?'),
   userById:     db.prepare('SELECT * FROM users WHERE id = ?'),
   createUser:   db.prepare('INSERT INTO users (email, pass_hash, dob) VALUES (?, ?, ?)'),
@@ -157,4 +226,4 @@ const q = {
     FROM users u WHERE u.age_check = 'review' ORDER BY u.age_checked_at`),
 };
 
-module.exports = { db, q, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession };
+module.exports = { db, q, transaction, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession };

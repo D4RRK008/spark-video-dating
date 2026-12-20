@@ -38,6 +38,25 @@ People pick a category before video dating and are only matched within it. The l
 - In no-nudity categories, "Nudity or sexual content" is a report reason; every report records its category.
 - `EXPLICIT_CATEGORIES=off` hides the explicit categories (for example if a payment provider or app store requires it).
 
+## Tokens and tip menus
+- People buy tokens (packages and prices in `tokens.js`) from **Menu → Tokens & tip menu**, or right inside the tip
+  window when they run out during a date.
+- Everyone can set up a **tip menu** of up to 10 items with a price in tokens. Items marked 18+ only show in
+  18+ Explicit categories. During a video date, the **🪙 Tip** button shows the other person's menu and allows a custom tip.
+- Every token movement is recorded in the `token_ledger` table, and tips move tokens all-or-nothing.
+- Support API: `GET /admin/orders`; `POST /admin/users/:id/tokens` with `{"amount": 50, "note": "refund"}` (negative removes).
+
+**Payments.** `PAYMENTS_PROVIDER` controls buying:
+- `off` (default; production): the packages show "coming soon".
+- `test` (the staging site): no money is charged and tokens are free.
+
+Real payments need an adult-friendly payment processor such as CCBill, Segpay, Epoch or Verotel (Stripe and PayPal
+don't allow sexually explicit services). `payments.js` explains where it plugs in: the processor's webhook calls
+`completeOrder()`, which credits each order exactly once.
+
+**Not built yet: cashing out.** Tokens people receive add to their balance and can be spent on tips, but can't be
+withdrawn as money. Paying people out needs ID verification of every earner, tax forms and a payout provider.
+
 ## AI face age check
 Before their first video date, each person takes a live selfie. QuickFlirt's own server estimates their age from it
 (the open-source [Human](https://github.com/vladmandic/human) library on TensorFlow.js; no third party sees the photo).

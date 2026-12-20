@@ -6,9 +6,11 @@ const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
 const fs = require('fs');
-const { q, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
+const { q, transaction, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
 const ageCheck = require('./agecheck');
 const ALL_CATEGORIES = require('./categories');
+const TOKENS = require('./tokens');
+const payments = require('./payments');
 
 const PORT = process.env.PORT || 3000;
 const MIN_AGE = 18;
@@ -96,6 +98,7 @@ function meJson(u) {
     minAge: u.min_age, maxAge: u.max_age, bio: u.bio, status: u.status,
     profileComplete: !!(u.name && u.gender),
     ageCheck: AGE_CHECK_ON ? u.age_check : 'not-required',
+    tokens: u.tokens ?? 0,
   };
 }
 
@@ -173,6 +176,67 @@ app.put('/api/profile', requireAuth, (req, res) => {
 });
 
 app.get('/api/stats', requireAuth, (req, res) => res.json({ online: live.size }));
+
+// ---- Tokens & tip menus ---------------------------------------------------------
+app.get('/api/tokens', requireAuth, (req, res) => {
+  res.json({
+    balance: req.user.tokens,
+    provider: payments.PROVIDER,
+    currency: TOKENS.currency,
+    packages: TOKENS.packages,
+    history: q.ledger.all(req.user.id),
+    menu: q.tipMenu.all(req.user.id).map(i => ({ ...i, explicit: !!i.explicit })),
+    limits: { maxMenuItems: TOKENS.maxMenuItems, maxItemTokens: TOKENS.maxItemTokens, minTip: TOKENS.minTip, maxTip: TOKENS.maxTip },
+  });
+});
+
+app.post('/api/tokens/buy', requireAuth, (req, res) => {
+  if (req.user.status !== 'active') return res.status(403).json({ error: 'Your account is not active.' });
+  try {
+    const result = payments.startPurchase(req.user, String(req.body.packageId || ''));
+    if (result.balance !== undefined) live.get(req.user.id)?.socket.emit('balance', result.balance);
+    res.json(result);
+  } catch (err) {
+    if (!err.status) console.error('[payments]', err);
+    res.status(err.status || 500).json({ error: err.status ? err.message : 'Payment failed. Please try again.' });
+  }
+});
+
+app.put('/api/tip-menu', requireAuth, (req, res) => {
+  const items = Array.isArray(req.body.items) ? req.body.items : null;
+  if (!items) return res.status(400).json({ error: 'items must be a list' });
+  if (items.length > TOKENS.maxMenuItems) return res.status(400).json({ error: `Up to ${TOKENS.maxMenuItems} items.` });
+  const clean_ = [];
+  for (const it of items) {
+    const label = clean(it?.label, 60);
+    const tokens = Math.floor(Number(it?.tokens));
+    if (!label) return res.status(400).json({ error: 'Every item needs a description.' });
+    if (!(tokens >= 1 && tokens <= TOKENS.maxItemTokens)) return res.status(400).json({ error: `Prices must be 1 to ${TOKENS.maxItemTokens} tokens.` });
+    clean_.push({ label, tokens, explicit: it.explicit ? 1 : 0 });
+  }
+  transaction(() => {
+    q.clearTipMenu.run(req.user.id);
+    clean_.forEach((it, i) => q.addTipItem.run(req.user.id, it.label, it.tokens, it.explicit, i));
+  });
+  res.json({ menu: q.tipMenu.all(req.user.id).map(i => ({ ...i, explicit: !!i.explicit })) });
+});
+
+// What a partner sees: explicit items only in 18+ Explicit categories.
+function visibleTipMenu(userId, categoryId) {
+  const explicitOk = !!categoryById(categoryId)?.explicit;
+  return q.tipMenu.all(userId).filter(i => explicitOk || !i.explicit).map(({ id, label, tokens }) => ({ id, label, tokens }));
+}
+
+// Move tokens from one person to another, all-or-nothing. Returns false if the sender can't afford it.
+function transferTip(fromId, toId, amount, note) {
+  return transaction(() => {
+    if (q.debit.run({ amount, id: fromId }).changes !== 1) return false;
+    q.credit.run(amount, toId);
+    q.addLedger.run(fromId, -amount, 'tip_sent', toId, null, note);
+    q.addLedger.run(toId, amount, 'tip_received', fromId, null, note);
+    return true;
+  });
+}
 
 app.get('/api/categories', requireAuth, (req, res) => {
   const counts = {};
@@ -255,6 +319,25 @@ function requireAdmin(req, res, next) {
   if (!process.env.ADMIN_KEY || req.get('x-admin-key') !== process.env.ADMIN_KEY) return res.sendStatus(403);
   next();
 }
+app.get('/admin/orders', requireAdmin, (req, res) => res.json(q.recentOrders.all()));
+// Add or remove tokens by hand, e.g. for a refund or goodwill: { amount: 50, note: "refund" }
+app.post('/admin/users/:id/tokens', requireAdmin, (req, res) => {
+  const id = Number(req.params.id);
+  const amount = Math.trunc(Number(req.body.amount));
+  if (!q.userById.get(id)) return res.sendStatus(404);
+  if (!amount) return res.status(400).json({ error: 'amount must be a non-zero whole number' });
+  const ok = transaction(() => {
+    if (amount < 0 && q.debit.run({ amount: -amount, id }).changes !== 1) return false;
+    if (amount > 0) q.credit.run(amount, id);
+    q.addLedger.run(id, amount, 'adjustment', null, null, clean(req.body.note, 100) || 'Adjustment by support');
+    return true;
+  });
+  if (!ok) return res.status(400).json({ error: 'Not enough tokens to remove' });
+  const balance = q.balance.get(id).tokens;
+  live.get(id)?.socket.emit('balance', balance);
+  res.json({ ok: true, balance });
+});
+
 app.get('/admin/reports', requireAdmin, (req, res) => {
   res.json({ online: live.size, waiting: queue.length, reports: q.listReports.all(req.query.resolved === '1' ? 1 : 0) });
 });
@@ -350,8 +433,8 @@ function findMatch(entry) {
   other.partner = entry.user.id;
   const alreadyLikedYou = (a, b) => !!q.likes.get(a.user.id, b.user.id);
   const category = categoryById(entry.category);
-  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category });
-  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category });
+  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category, tipMenu: visibleTipMenu(entry.user.id, category.id) });
+  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category, tipMenu: visibleTipMenu(other.user.id, category.id) });
   // Likes persist, so a person who liked you before still shows as liking you.
   if (alreadyLikedYou(entry, other)) other.socket.emit('partner-liked');
   if (alreadyLikedYou(other, entry)) entry.socket.emit('partner-liked');
@@ -389,6 +472,7 @@ io.on('connection', socket => {
   const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false, category: null };
   live.set(userId, entry);
   let lastMsg = 0;
+  let lastTip = 0;
 
   const partnerOf = () => entry.partner && live.get(entry.partner);
 
@@ -419,6 +503,39 @@ io.on('connection', socket => {
     lastMsg = now;
     const msg = clean(text, 500);
     if (msg) p.socket.emit('chat', msg);
+  });
+
+  // tip: { itemId } for a tip-menu item, or { amount } for a custom tip
+  socket.on('tip', (data, ack) => {
+    const reply = typeof ack === 'function' ? ack : () => {};
+    const p = partnerOf();
+    if (!p) return reply({ ok: false, error: "You're not in a video date." });
+    const now = Date.now();
+    if (now - lastTip < 800) return reply({ ok: false, error: 'Slow down a little.' });
+    lastTip = now;
+
+    let amount, label = null;
+    if (data?.itemId != null) {
+      const item = q.tipItem.get(Number(data.itemId), p.user.id);
+      if (!item || (item.explicit && !categoryById(entry.category)?.explicit)) return reply({ ok: false, error: 'That item is not available.' });
+      amount = item.tokens;
+      label = item.label;
+    } else {
+      amount = Math.floor(Number(data?.amount));
+      if (!(amount >= TOKENS.minTip && amount <= TOKENS.maxTip))
+        return reply({ ok: false, error: `Tips must be ${TOKENS.minTip} to ${TOKENS.maxTip} tokens.` });
+    }
+    const me = q.userById.get(userId);
+    const note = label ? `Tip menu: ${label}` : 'Tip';
+    if (!transferTip(userId, p.user.id, amount, note)) return reply({ ok: false, error: 'Not enough tokens.', needTokens: true });
+
+    const myBalance = q.balance.get(userId).tokens;
+    const theirBalance = q.balance.get(p.user.id).tokens;
+    console.log(`[tip] user ${userId} -> user ${p.user.id}: ${amount}${label ? ` (${label})` : ''}`);
+    reply({ ok: true, balance: myBalance });
+    socket.emit('balance', myBalance);
+    p.socket.emit('balance', theirBalance);
+    p.socket.emit('tipped', { from: me.name, amount, label });
   });
 
   socket.on('like', () => {

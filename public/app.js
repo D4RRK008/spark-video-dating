@@ -128,6 +128,7 @@ const AGE_LABEL = { passed: 'Passed ✓', none: 'Not done yet', review: 'Waiting
 function openMenu(message) {
   leaveVideo();
   setBalance(me.tokens ?? 0);
+  $('tile-admin').classList.toggle('hidden', !me.isAdmin);
   $('menu-name').textContent = me.name;
   $('menu-account').textContent = (me.name || '?').trim().charAt(0).toUpperCase();
   const SEEKING_LABEL = { everyone: 'everyone', woman: 'women', man: 'men', nonbinary: 'nonbinary people' };

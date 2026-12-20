@@ -61,7 +61,7 @@ withdrawn as money. Paying people out needs ID verification of every earner, tax
 Before their first video date, everyone verifies a government photo ID (passport, driver's license or national ID):
 they upload a photo of the ID and take a live selfie, and a moderator approves it.
 
-- **Moderation page:** `/admin.html` (unlock with `ADMIN_KEY`). It shows both photos, the date of birth they gave,
+- **Moderation page:** `/admin.html` (unlock with `ADMIN_KEY`); accounts in `ID_CHECK_EXEMPT_EMAILS` also get a **Moderation** link in the menu. It shows both photos, the date of birth they gave,
   and rough AI hints (does the selfie face match the ID face, age guess). Decisions: **Approve** (enter the date of
   birth printed on the ID; it replaces the one they typed), **Ask to retry** (with a note), **Reject**, or
   **Under 18 → ban**.

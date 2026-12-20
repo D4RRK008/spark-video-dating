@@ -130,6 +130,8 @@ function meJson(u) {
     idCheck: !ID_CHECK_ON ? 'not-required' : isExempt(u) ? 'exempt' : u.id_check,
     idCheckNote: ['rejected', 'none'].includes(u.id_check) ? (q.latestIdCheck.get(u.id)?.note || null) : null,
     tokens: u.tokens ?? 0,
+    // Shows the moderation link in the menu. The page itself still needs ADMIN_KEY.
+    isAdmin: isExempt(u),
   };
 }
 

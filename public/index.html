@@ -44,7 +44,7 @@
   <!-- 2. Profile -->
   <section id="profile" class="screen">
     <div class="card narrow">
-      <div class="row between"><h2>Your profile</h2><span id="me-email" class="muted small"></span></div>
+      <div class="row between"><h2>Your profile</h2><button id="profile-back" class="ghost small-btn" type="button">← Menu</button></div>
       <label>Display name <input id="name" maxlength="30" placeholder="First name or nickname" /></label>
       <div class="row">
         <label>I am
@@ -69,11 +69,102 @@
       </div>
       <label>About you <textarea id="bio" maxlength="160" rows="2" placeholder="A line or two about you"></textarea></label>
       <p class="error" id="profile-error"></p>
-      <button id="save" class="primary">Save &amp; start video dating</button>
-      <div class="row between">
-        <button id="logout" class="ghost" type="button">Log out</button>
-        <button id="delete-account" class="linkish" type="button">Delete account</button>
+      <button id="save" class="primary">Save profile</button>
+    </div>
+  </section>
+
+  <!-- Main menu -->
+  <section id="menu" class="screen">
+    <div class="menu-wrap">
+      <header class="menu-head">
+        <div class="logo">Spark<span>18+</span></div>
+        <button id="menu-account" class="avatar" type="button" aria-label="Account"></button>
+      </header>
+      <h1 class="hello">Hi, <span id="menu-name"></span></h1>
+      <p id="menu-msg" class="menu-msg hidden"></p>
+
+      <div class="hero">
+        <div>
+          <h2>Video dating</h2>
+          <p class="muted">Meet someone new, face to face. Your camera stays hidden until you choose to show it.</p>
+          <p class="online"><span class="dot"></span><span id="online-count">…</span></p>
+        </div>
+        <button id="start-btn" class="primary big">Start video dating</button>
+        <p id="start-note" class="muted small"></p>
       </div>
+
+      <div class="tiles">
+        <button class="tile" id="tile-matches" type="button">
+          <span class="tile-icon">♥</span><span class="tile-title">Matches</span>
+          <span class="tile-sub" id="tile-matches-sub">People who liked you back</span>
+        </button>
+        <button class="tile" id="tile-profile" type="button">
+          <span class="tile-icon">✎</span><span class="tile-title">Profile</span>
+          <span class="tile-sub" id="tile-profile-sub">Who you are and who you're looking for</span>
+        </button>
+        <button class="tile" id="tile-safety" type="button">
+          <span class="tile-icon">🛡</span><span class="tile-title">Safety</span>
+          <span class="tile-sub">Rules, tips and reporting</span>
+        </button>
+        <button class="tile" id="tile-account" type="button">
+          <span class="tile-icon">⚙</span><span class="tile-title">Account</span>
+          <span class="tile-sub">Log out or delete your account</span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Matches -->
+  <section id="matches-screen" class="screen">
+    <div class="card narrow">
+      <div class="row between"><h2>Your matches</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <p class="muted small">When you and someone both tap Like during a video date, they show up here.</p>
+      <ul id="match-list" class="match-list"></ul>
+    </div>
+  </section>
+
+  <!-- Safety -->
+  <section id="safety" class="screen">
+    <div class="card narrow">
+      <div class="row between"><h2>Safety</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <div class="rules">
+        <strong>Community rules</strong>
+        <ul>
+          <li>You are 18 or older, and so is everyone on your camera.</li>
+          <li>No recording, screenshots or sharing of other users.</li>
+          <li>Consent comes first. If someone skips you or says no, move on.</li>
+          <li>No harassment, hate, threats, or soliciting money.</li>
+          <li>Report anyone who looks underage or breaks these rules.</li>
+        </ul>
+      </div>
+      <div class="rules">
+        <strong>Staying safe</strong>
+        <ul>
+          <li>Your camera starts hidden with every new person. Only show it when you're comfortable.</li>
+          <li>Don't share your full name, address, workplace or money details.</li>
+          <li>Anyone asking for money, gift cards or to move to another app quickly is likely a scam.</li>
+          <li>Tap <b>Next</b> to leave any chat instantly.</li>
+        </ul>
+      </div>
+      <div class="rules">
+        <strong>Reporting</strong>
+        <ul>
+          <li>Tap <b>Report</b> during a video date. The person is disconnected and can never be matched with you again.</li>
+          <li>Moderators review every report. Repeated reports suspend an account automatically.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- Account -->
+  <section id="account" class="screen">
+    <div class="card narrow">
+      <div class="row between"><h2>Account</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
+      <div class="kv"><span class="muted">Email</span><span id="acct-email"></span></div>
+      <div class="kv"><span class="muted">Age check</span><span id="acct-age"></span></div>
+      <div class="kv"><span class="muted">Status</span><span id="acct-status"></span></div>
+      <button id="logout" class="ghost" type="button">Log out</button>
+      <button id="delete-account" class="linkish" type="button">Delete account</button>
     </div>
   </section>
 
@@ -94,7 +185,7 @@
       </ul>
       <p id="age-msg" class="age-msg"></p>
       <button id="take-selfie" class="primary">Take selfie</button>
-      <button id="age-back" class="ghost">Back to profile</button>
+      <button id="age-back" class="ghost">Back to menu</button>
       <p class="muted small">Your selfie is checked by Spark's own server and is not kept, unless a moderator needs to look at it. In that case it's deleted once they decide.</p>
     </div>
   </section>
@@ -128,7 +219,7 @@
         <button id="next-btn" class="primary">Next</button>
         <button id="report-btn" class="danger" disabled>Report</button>
         <button id="stop-btn" class="ghost">Stop</button>
-        <button id="profile-btn" class="ghost">Profile</button>
+        <button id="menu-btn" class="ghost">Menu</button>
       </div>
     </div>
     <aside class="side">

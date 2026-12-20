@@ -65,7 +65,7 @@ function ageOf(value) {
 (async function init() {
   try {
     me = await api('GET', '/api/me');
-    openProfile();
+    goHome();
   } catch {
     show('auth');
   }
@@ -105,15 +105,119 @@ $('auth-form').onsubmit = async e => {
       me = await api('POST', '/api/login', { email, password });
     }
     $('password').value = '';
-    openProfile();
+    goHome();
   } catch (ex) {
     err.textContent = ex.message;
   }
 };
 
+// New accounts fill in their profile first; everyone else lands on the menu.
+function goHome(message) {
+  if (!me.profileComplete) return openProfile();
+  openMenu(message);
+}
+
+// ---- Main menu ---------------------------------------------------------------
+const AGE_LABEL = { passed: 'Passed ✓', none: 'Not done yet', review: 'Waiting for a moderator', failed: 'Not passed', 'not-required': 'Not required' };
+
+function openMenu(message) {
+  leaveVideo();
+  $('menu-name').textContent = me.name;
+  $('menu-account').textContent = (me.name || '?').trim().charAt(0).toUpperCase();
+  const SEEKING_LABEL = { everyone: 'everyone', woman: 'women', man: 'men', nonbinary: 'nonbinary people' };
+  $('tile-profile-sub').textContent = `${me.age} · looking for ${SEEKING_LABEL[me.seeking] || 'everyone'}`;
+
+  let note = '';
+  if (me.status !== 'active') note = 'Your account is suspended while our team reviews reports.';
+  else if (me.ageCheck === 'none') note = "You'll take a quick selfie age check first.";
+  else if (me.ageCheck === 'review') note = 'Your age check is waiting for a moderator.';
+  else if (me.ageCheck === 'failed') note = 'Spark is only for adults 18 and over.';
+  $('start-note').textContent = note;
+  $('start-btn').disabled = me.status !== 'active' || me.ageCheck === 'failed';
+
+  $('menu-msg').textContent = message || '';
+  $('menu-msg').classList.toggle('hidden', !message);
+  show('menu');
+  refreshMenu();
+}
+
+async function refreshMenu() {
+  try {
+    const [stats, matches] = await Promise.all([api('GET', '/api/stats'), api('GET', '/api/matches')]);
+    $('online-count').textContent = stats.online === 0 ? 'Be the first one in'
+      : stats.online === 1 ? '1 person video dating now' : `${stats.online} people video dating now`;
+    $('tile-matches-sub').textContent = matches.length
+      ? `${matches.length} ${matches.length === 1 ? 'match' : 'matches'}` : 'People who liked you back';
+  } catch (ex) {
+    if (ex.status === 401) { me = null; setMode('login'); show('auth'); }
+  }
+}
+
+$('start-btn').onclick = startDating;
+$('tile-profile').onclick = () => openProfile();
+$('tile-matches').onclick = openMatches;
+$('tile-safety').onclick = () => show('safety');
+$('tile-account').onclick = openAccount;
+$('menu-account').onclick = openAccount;
+$('profile-back').onclick = () => (me.profileComplete ? openMenu() : null);
+document.querySelectorAll('.to-menu').forEach(b => (b.onclick = () => openMenu()));
+
+async function openMatches() {
+  show('matches-screen');
+  const ul = $('match-list');
+  ul.innerHTML = '<li class="muted small">Loading…</li>';
+  try {
+    const list = await api('GET', '/api/matches');
+    ul.innerHTML = '';
+    if (!list.length) {
+      ul.innerHTML = '<li class="muted small">No matches yet. Start video dating and tap ♥ Like on someone you click with.</li>';
+      return;
+    }
+    for (const m of list) {
+      const li = document.createElement('li');
+      const when = document.createElement('span');
+      when.className = 'when';
+      when.textContent = new Date(m.matchedAt.replace(' ', 'T') + 'Z').toLocaleDateString();
+      const name = document.createElement('strong');
+      name.textContent = `♥ ${m.name}, ${m.age}`;
+      const bio = document.createElement('div');
+      bio.className = 'muted small';
+      bio.textContent = m.bio || '';
+      li.append(when, name, bio);
+      ul.appendChild(li);
+    }
+  } catch {
+    ul.innerHTML = '<li class="muted small">Could not load matches.</li>';
+  }
+}
+
+function openAccount() {
+  $('acct-email').textContent = me.email;
+  $('acct-age').textContent = AGE_LABEL[me.ageCheck] || me.ageCheck;
+  $('acct-status').textContent = me.status === 'active' ? 'Active' : me.status[0].toUpperCase() + me.status.slice(1);
+  show('account');
+}
+
+// Camera -> (age check if needed) -> video
+async function startDating() {
+  try { me = await api('GET', '/api/me'); } catch (ex) { if (ex.status === 401) { setMode('login'); return show('auth'); } }
+  if (me.status !== 'active') return openMenu('Your account is suspended while our team reviews reports.');
+  if (!localStream) {
+    try {
+      localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
+    } catch {
+      return openMenu('Camera and microphone access is needed for video dating. Allow it in your browser settings and try again.');
+    }
+    $('local').srcObject = localStream;
+  }
+  if (me.ageCheck === 'passed' || me.ageCheck === 'not-required') startVideo();
+  else openAgeCheck();
+}
+
 // ---- 2. Profile ------------------------------------------------------------
 function openProfile() {
-  $('me-email').textContent = me.email;
+  $('profile-back').classList.toggle('hidden', !me.profileComplete);
+  $('save').textContent = me.profileComplete ? 'Save profile' : 'Save & continue';
   $('name').value = me.name || '';
   if (me.gender) $('gender').value = me.gender;
   $('seeking').value = me.seeking || 'everyone';
@@ -136,17 +240,8 @@ $('save').onclick = async () => {
     if (ex.status === 401) return show('auth');
     return ($('profile-error').textContent = ex.message);
   }
-  if (me.status !== 'active') return ($('profile-error').textContent = 'Your account is suspended while our team reviews reports.');
-  if (!localStream) {
-    try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
-    } catch {
-      return ($('profile-error').textContent = 'Camera and microphone access is needed for video dating.');
-    }
-    $('local').srcObject = localStream;
-  }
-  if (me.ageCheck === 'passed' || me.ageCheck === 'not-required') startVideo();
-  else openAgeCheck();
+  toast('Profile saved');
+  openMenu();
 };
 
 function startVideo() {
@@ -222,11 +317,7 @@ $('take-selfie').onclick = async () => {
   }
 };
 
-$('age-back').onclick = () => {
-  localStream?.getTracks().forEach(t => t.stop());
-  localStream = null;
-  openProfile();
-};
+$('age-back').onclick = () => openMenu();
 
 $('logout').onclick = async () => {
   await api('POST', '/api/logout').catch(() => {});
@@ -256,7 +347,7 @@ $('delete-confirm').onclick = async e => {
   }
 };
 
-$('profile-btn').onclick = () => { leaveVideo(); openProfile(); };
+$('menu-btn').onclick = () => openMenu();
 
 function leaveVideo() {
   if (socket) { socket.removeAllListeners(); socket.disconnect(); socket = null; }
@@ -362,18 +453,15 @@ function connect() {
     socket.disconnect();
     leaveVideo();
     if (err.message === 'unauthorized') { setMode('login'); show('auth'); return; }
-    if (err.message === 'age-check') {
-      api('GET', '/api/me').then(m => { me = m; $('save').click(); }).catch(() => openProfile());
-      return;
-    }
-    openProfile();
-    $('profile-error').textContent = err.message === 'suspended' || err.message === 'banned'
-      ? `Your account is ${err.message}.` : 'Please complete your profile.';
+    api('GET', '/api/me').then(m => {
+      me = m;
+      if (err.message === 'age-check') return startDating();
+      if (err.message === 'profile-incomplete') return openProfile();
+      openMenu(err.message === 'suspended' || err.message === 'banned' ? `Your account is ${err.message}.` : 'Could not connect. Please try again.');
+    }).catch(() => { setMode('login'); show('auth'); });
   });
   socket.on('kicked', msg => {
-    leaveVideo();
-    openProfile();
-    $('profile-error').textContent = msg;
+    api('GET', '/api/me').then(m => { me = m; openMenu(msg); }).catch(() => { setMode('login'); show('auth'); });
   });
 
   socket.on('searching', () => searchingUI());

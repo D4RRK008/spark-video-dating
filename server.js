@@ -166,6 +166,8 @@ app.put('/api/profile', requireAuth, (req, res) => {
   res.json(meJson(q.userById.get(req.user.id)));
 });
 
+app.get('/api/stats', requireAuth, (req, res) => res.json({ online: live.size }));
+
 app.get('/api/matches', requireAuth, (req, res) => {
   res.json(q.matches.all(req.user.id).map(m => ({ ...publicProfile(m), matchedAt: m.matched_at })));
 });

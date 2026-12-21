@@ -16,6 +16,7 @@ const payments = require('./payments');
 const INTERESTS = require('./interests');
 const GIFTS = require('./gifts');
 const push = require('./push');
+const legal = require('./legal');
 
 const PORT = process.env.PORT || 3000;
 const MIN_AGE = 18;
@@ -98,12 +99,34 @@ const io = new Server(server, { maxHttpBufferSize: 1e5 });
 
 // Behind Render's (or any) load balancer: use the real client IP for rate limiting.
 if (process.env.TRUST_PROXY !== '0') app.set('trust proxy', 1);
+
+// Stripe webhook: needs the raw body to check the signature, so it comes before express.json().
+app.post('/api/payments/stripe/webhook', express.raw({ type: '*/*', limit: '256kb' }), (req, res) => {
+  if (payments.PROVIDER !== 'stripe') return res.status(404).end();
+  if (!payments.verifyStripeSignature(req.body, req.get('stripe-signature'))) return res.status(400).send('Bad signature');
+  let event;
+  try { event = JSON.parse(req.body.toString('utf8')); } catch { return res.status(400).send('Bad JSON'); }
+  try {
+    const { credited, order } = payments.handleStripeEvent(event);
+    if (credited && order.user_id) {
+      live.get(order.user_id)?.socket.emit('balance', q.balance.get(order.user_id).tokens);
+      notifyUser(order.user_id, 'balance', q.balance.get(order.user_id).tokens);
+    }
+    res.json({ received: true });
+  } catch (err) {
+    console.error('[payments] webhook', err);
+    res.status(500).end(); // Stripe retries
+  }
+});
 app.use(express.json({ limit: '10kb' }));
 
 app.get('/healthz', (req, res) => res.send('ok'));
 
 // SITE_BANNER (e.g. on the staging service) shows a strip across the top of every page.
-app.get('/api/site', (req, res) => res.json({ banner: process.env.SITE_BANNER || '' }));
+app.get('/api/site', (req, res) => res.json({ banner: process.env.SITE_BANNER || '', supportEmail: legal.settings().email }));
+
+// Contact and legal pages (see legal.js for the Render settings they use).
+legal.routes(app);
 
 // WebRTC servers. Set TURN_URL / TURN_USERNAME / TURN_CREDENTIAL so calls connect on strict networks.
 app.get('/api/ice', (req, res) => {
@@ -203,7 +226,7 @@ app.post('/api/signup', (req, res) => {
   const age = ageFromDob(dob);
 
   if (age < MIN_AGE || age > 120) return res.status(400).json({ error: 'You must be 18 or older to use QuickFlirt.' });
-  if (!req.body.agreed) return res.status(400).json({ error: 'You must accept the community rules.' });
+  if (!req.body.agreed) return res.status(400).json({ error: 'You must accept the community rules and the Terms of Service.' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email.' });
   if (password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
   if (q.userByEmail.get(email)) return res.status(409).json({ error: 'An account with that email already exists.' });
@@ -470,10 +493,13 @@ app.get('/api/tokens', requireAuth, (req, res) => {
   });
 });
 
-app.post('/api/tokens/buy', requireAuth, (req, res) => {
+// The site's public address, for the pages a payment provider sends people back to.
+const siteUrl = req => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_URL || `${req.protocol}://${req.get('host')}`).replace(/\/$/, '');
+
+app.post('/api/tokens/buy', requireAuth, async (req, res) => {
   if (req.user.status !== 'active') return res.status(403).json({ error: 'Your account is not active.' });
   try {
-    const result = payments.startPurchase(req.user, String(req.body.packageId || ''));
+    const result = await payments.startPurchase(req.user, String(req.body.packageId || ''), siteUrl(req));
     if (result.balance !== undefined) live.get(req.user.id)?.socket.emit('balance', result.balance);
     res.json(result);
   } catch (err) {

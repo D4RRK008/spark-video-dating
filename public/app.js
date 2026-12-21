@@ -135,7 +135,7 @@ function ageOf(value) {
 function afterLogin() {
   connectInbox();
   syncPushSubscription();
-  if (!handleDeepLink(location.href)) goHome();
+  if (!handlePurchaseReturn(location.href) && !handleDeepLink(location.href)) goHome();
   history.replaceState(null, '', '/');
 }
 
@@ -146,6 +146,24 @@ function handleDeepLink(href) {
   if (chat && me?.profileComplete) { openConversation(chat); return true; }
   return false;
 }
+// Coming back from the payment page: ?purchase=success or ?purchase=cancelled
+function handlePurchaseReturn(href) {
+  const r = new URL(href, location.origin).searchParams.get('purchase');
+  if (!r || !me?.profileComplete) return false;
+  openTokens();
+  if (r === 'success') {
+    toast('Payment received ✓ Your tokens will appear in a moment.');
+    // The payment provider confirms the payment separately; refresh until it has.
+    const before = me.tokens;
+    let tries = 0;
+    const poll = setInterval(async () => {
+      tries++;
+      try { const t = await loadTokenInfo(); if (t.balance !== before || tries >= 10) { clearInterval(poll); if ($('tokens-screen').classList.contains('active')) renderHistory(t.history); } }
+      catch { if (tries >= 10) clearInterval(poll); }
+    }, 3000);
+  } else toast('Payment cancelled. You were not charged.');
+  return true;
+}
 navigator.serviceWorker?.addEventListener('message', e => {
   if (e.data?.type === 'open' && me) handleDeepLink(e.data.url);
 });
@@ -154,6 +172,7 @@ navigator.serviceWorker?.addEventListener('message', e => {
 function connectInbox() {
   if (inbox) inbox.disconnect();
   inbox = io('/inbox', { auth: { visible: !document.hidden } });
+  inbox.on('balance', n => setBalance(n));
   inbox.on('message', m => {
     if (convo && convo.id === m.from.id && $('conversation').classList.contains('active')) {
       addConvoMsg({ ...m, mine: false });
@@ -664,9 +683,10 @@ async function openTokens() {
   $('history').innerHTML = '<li class="muted small">Loading…</li>';
   try { await loadTokenInfo(); } catch { $('buy-msg').textContent = 'Could not load tokens.'; return; }
   const note = $('pay-note');
-  note.classList.toggle('hidden', tokenInfo.provider !== 'test' && tokenInfo.provider !== 'off');
+  note.classList.toggle('hidden', !['test', 'off', 'stripe'].includes(tokenInfo.provider));
   note.textContent = tokenInfo.provider === 'test' ? 'Test mode: no money is charged and tokens are free.'
-    : tokenInfo.provider === 'off' ? 'Buying tokens is coming soon.' : '';
+    : tokenInfo.provider === 'off' ? 'Buying tokens is coming soon.'
+    : tokenInfo.provider === 'stripe' ? 'Secure checkout by Stripe. Purchases are covered by our Refund Policy.' : '';
   renderPackages($('packages'), $('buy-msg'));
   renderGiftGrid($('gift-catalog'), null);
   $('gifts-received').textContent = tokenInfo.giftsReceived ? `You've received ${tokenInfo.giftsReceived.toLocaleString()} ${tokenInfo.giftsReceived === 1 ? 'gift' : 'gifts'} so far.` : '';

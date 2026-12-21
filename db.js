@@ -256,6 +256,8 @@ const q = {
   createOrder:  db.prepare('INSERT INTO token_orders (user_id, package_id, tokens, price_cents, currency, provider) VALUES (?, ?, ?, ?, ?, ?)'),
   orderById:    db.prepare('SELECT * FROM token_orders WHERE id = ?'),
   markOrderPaid: db.prepare(`UPDATE token_orders SET status = 'paid', provider_ref = ?, paid_at = datetime('now') WHERE id = ? AND status = 'pending'`),
+  setOrderRef:  db.prepare(`UPDATE token_orders SET provider_ref = ? WHERE id = ? AND status = 'pending'`),
+  markOrderFailed: db.prepare(`UPDATE token_orders SET status = 'failed' WHERE id = ? AND status = 'pending'`),
   recentOrders: db.prepare(`SELECT o.*, u.email FROM token_orders o LEFT JOIN users u ON u.id = o.user_id ORDER BY o.id DESC LIMIT 200`),
   giftsReceived: db.prepare(`SELECT COUNT(*) AS n FROM token_ledger WHERE user_id = ? AND kind = 'gift_received'`),
 

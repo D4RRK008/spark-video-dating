@@ -28,6 +28,20 @@ services:
         sync: false
       - key: TURN_CREDENTIAL
         sync: false
+      # Payments: set PAYMENTS_PROVIDER=stripe plus the two Stripe keys in the dashboard
+      - key: PAYMENTS_PROVIDER
+        sync: false
+      - key: STRIPE_SECRET_KEY
+        sync: false
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      # Contact and legal pages
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: BUSINESS_NAME
+        sync: false
+      - key: BUSINESS_JURISDICTION
+        sync: false
     disk:
       name: spark-data
       mountPath: /var/data
@@ -51,7 +65,13 @@ services:
       - key: SITE_BANNER
         value: "TEST SITE: data here is temporary"
       - key: PAYMENTS_PROVIDER
-        value: test            # free test tokens; never set this on the production service
+        sync: false            # "test" = free test tokens, or "stripe" with Stripe TEST keys. Never "test" on production.
+      - key: STRIPE_SECRET_KEY
+        sync: false            # sk_test_... only on this service
+      - key: STRIPE_WEBHOOK_SECRET
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
       - key: ADMIN_KEY
         generateValue: true
       - key: ID_ENCRYPTION_KEY

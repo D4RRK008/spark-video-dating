@@ -94,10 +94,22 @@ People pick a category before video dating and are only matched within it. The l
 **Payments.** `PAYMENTS_PROVIDER` controls buying:
 - `off` (default; production): the packages show "coming soon".
 - `test` (the staging site): no money is charged and tokens are free.
+- `stripe`: Stripe Checkout. People are sent to Stripe's payment page and come back to the Tokens screen.
 
-Real payments need an adult-friendly payment processor such as CCBill, Segpay, Epoch or Verotel (Stripe and PayPal
-don't allow sexually explicit services). `payments.js` explains where it plugs in: the processor's webhook calls
-`completeOrder()`, which credits each order exactly once.
+**Stripe setup** (try it on staging first with *test* keys, then production with live keys):
+1. In the Stripe dashboard, **Developers → API keys**: copy the **Secret key** (`sk_test_...` or `sk_live_...`).
+2. **Developers → Webhooks → Add endpoint**: URL `https://<your site>/api/payments/stripe/webhook`, events
+   `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.async_payment_failed`,
+   `checkout.session.expired`, `charge.refunded`, `charge.dispute.created`. Copy its **Signing secret** (`whsec_...`).
+3. In Render, on the service: `PAYMENTS_PROVIDER=stripe`, `STRIPE_SECRET_KEY=...`, `STRIPE_WEBHOOK_SECRET=...`. Each
+   site (staging and production) needs its own webhook endpoint and signing secret.
+4. Test card on test keys: `4242 4242 4242 4242`, any future date, any CVC.
+
+Tokens are credited only by the signed webhook, once per order, and only if the amount paid matches the order.
+Refunds and disputes are logged but don't remove tokens automatically: use `POST /admin/users/:id/tokens` with a
+negative amount. **Warning:** Stripe's rules don't allow sexually explicit services, and Stripe can close an account and
+hold its balance. Adult sites usually use CCBill, Segpay, Epoch or Verotel; `payments.js` shows where another
+provider plugs in (its webhook calls `completeOrder()`).
 
 **Not built yet: cashing out.** Tokens people receive from gifts add to their balance and can be spent on gifts, but can't be
 withdrawn as money. Paying people out needs ID verification of every earner, tax forms and a payout provider.
@@ -145,6 +157,16 @@ Moderator API (with the `x-admin-key` header):
 **Limits:** age estimation is typically off by several years and works less well for some faces and lighting. The
 spoofing checks are basic, so a determined person could get past them, for example with a video of an adult. Treat it as
 a strong first filter, not legal age verification. Some places require ID-based checks (see below).
+
+## Contact and legal pages
+`/contact`, `/terms`, `/privacy` and `/refunds` (in `legal.js`), linked at the bottom of the sign-in screen, the menu
+and the account screen; the sign-up checkbox links to the Terms and Privacy Policy. They read these Render settings, so
+nothing personal is in the code:
+- `SUPPORT_EMAIL`: the public contact address (until it's set, the Contact page points people to the Report button).
+- `BUSINESS_NAME`: the legal name of whoever runs the site (default QuickFlirt).
+- `BUSINESS_JURISDICTION`: the governing law, e.g. `the State of Texas, USA`.
+
+They describe how the app actually works, but they are templates, not legal advice: have a lawyer review them.
 
 ## Before a public launch
 - **Real age verification.** A typed birth date is not enough for an adult video site. Use an ID +

@@ -921,10 +921,14 @@ function removeFromQueue(id) {
   if (i !== -1) queue.splice(i, 1);
 }
 
+// "Looking for" from the profile: both people must be looking for each other's gender.
+const wantsGender = (x, y) => x.seeking === 'everyone' || x.seeking === y.gender;
+
 function compatible(a, b) {
   return a.user.id !== b.user.id && a.category && a.category === b.category &&
     a.lastPartner !== b.user.id && b.lastPartner !== a.user.id &&
-    !q.blockedEither.get(a.user.id, b.user.id, b.user.id, a.user.id);
+    !q.blockedEither.get(a.user.id, b.user.id, b.user.id, a.user.id) &&
+    wantsGender(a.user, b.user) && wantsGender(b.user, a.user);
 }
 
 function endPair(entry, notifyPartner = true) {
@@ -948,7 +952,7 @@ function findMatch(entry) {
   if (!idOk(entry.user)) return kickUser(entry.user.id, 'Please complete the ID check first.');
   if (!ageOk(entry.user)) return kickUser(entry.user.id, 'Please complete the age check first.');
   if (!categoryById(entry.category)) return entry.socket.emit('pick-category');
-  // Random: anyone waiting in the same category (except blocks and the person you just left).
+  // Random: anyone waiting in the same category who matches your "looking for" (except blocks and the person you just left).
   const candidates = [];
   queue.forEach((id, i) => {
     const other = live.get(id);

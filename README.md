@@ -35,7 +35,8 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - **Interests:** up to 5 from the list in `interests.js`, shown on profiles.
 
 **Video dating is random and anonymous.** Start matching pairs you with a random person waiting in the same
-category (never someone you blocked, or the person you just left). Gender and age preferences don't filter matches.
+category whose gender fits both people's "looking for" setting (never someone you blocked, or the person you just left).
+The age range in profiles doesn't filter matches.
 Neither side sees the other's name, photo or profile until they like each other and match.
 
 ## Premium

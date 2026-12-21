@@ -89,7 +89,7 @@ db.exec(`
     id          INTEGER PRIMARY KEY,
     user_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     amount      INTEGER NOT NULL,          -- + credit, - debit
-    kind        TEXT NOT NULL,             -- purchase | tip_sent | tip_received | adjustment
+    kind        TEXT NOT NULL,             -- purchase | gift_sent | gift_received | premium | adjustment (old: tip_sent | tip_received)
     other_user  INTEGER,                   -- the other side of a tip
     order_id    INTEGER,
     note        TEXT,
@@ -155,7 +155,7 @@ if (!userColumns.has('interests')) {
 }
 
 db.exec(`
-  -- Messages between matches.
+  -- Messages between matches. A gift message has gift set to a gift id (see gifts.js).
   CREATE TABLE IF NOT EXISTS messages (
     id          INTEGER PRIMARY KEY,
     from_id     INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -176,6 +176,10 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_push_user ON push_subscriptions(user_id);
 `);
+
+// Gifts in messages (added later). The old tip_menu table is no longer used but is left in place.
+const messageColumns = new Set(db.prepare('PRAGMA table_info(messages)').all().map(c => c.name));
+if (!messageColumns.has('gift')) db.exec('ALTER TABLE messages ADD COLUMN gift TEXT');
 
 // Runs fn inside a transaction: all of it happens, or none of it does.
 function transaction(fn) {
@@ -253,10 +257,7 @@ const q = {
   orderById:    db.prepare('SELECT * FROM token_orders WHERE id = ?'),
   markOrderPaid: db.prepare(`UPDATE token_orders SET status = 'paid', provider_ref = ?, paid_at = datetime('now') WHERE id = ? AND status = 'pending'`),
   recentOrders: db.prepare(`SELECT o.*, u.email FROM token_orders o LEFT JOIN users u ON u.id = o.user_id ORDER BY o.id DESC LIMIT 200`),
-  tipMenu:      db.prepare('SELECT id, label, tokens, explicit FROM tip_menu WHERE user_id = ? ORDER BY position, id'),
-  clearTipMenu: db.prepare('DELETE FROM tip_menu WHERE user_id = ?'),
-  addTipItem:   db.prepare('INSERT INTO tip_menu (user_id, label, tokens, explicit, position) VALUES (?, ?, ?, ?, ?)'),
-  tipItem:      db.prepare('SELECT id, label, tokens, explicit FROM tip_menu WHERE id = ? AND user_id = ?'),
+  giftsReceived: db.prepare(`SELECT COUNT(*) AS n FROM token_ledger WHERE user_id = ? AND kind = 'gift_received'`),
 
   userByEmail:  db.prepare('SELECT * FROM users WHERE email = ?'),
   userById:     db.prepare('SELECT * FROM users WHERE id = ?'),
@@ -347,13 +348,13 @@ const q = {
       AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.blocker_id = :a AND k.blocked_id = :b) OR (k.blocker_id = :b AND k.blocked_id = :a))`),
 
   // messages
-  addMessage:   db.prepare('INSERT INTO messages (from_id, to_id, body) VALUES (?, ?, ?)'),
+  addMessage:   db.prepare('INSERT INTO messages (from_id, to_id, body, gift) VALUES (?, ?, ?, ?)'),
   messagesBetween: db.prepare(`
-    SELECT id, from_id, body, created_at, read_at FROM messages
+    SELECT id, from_id, body, gift, created_at, read_at FROM messages
     WHERE ((from_id = :a AND to_id = :b) OR (from_id = :b AND to_id = :a)) AND id < :before
     ORDER BY id DESC LIMIT 50`),
   lastMessage:  db.prepare(`
-    SELECT id, from_id, body, created_at FROM messages
+    SELECT id, from_id, body, gift, created_at FROM messages
     WHERE (from_id = :a AND to_id = :b) OR (from_id = :b AND to_id = :a) ORDER BY id DESC LIMIT 1`),
   unreadFrom:   db.prepare('SELECT COUNT(*) AS n FROM messages WHERE to_id = ? AND from_id = ? AND read_at IS NULL'),
   markRead:     db.prepare(`UPDATE messages SET read_at = datetime('now') WHERE to_id = ? AND from_id = ? AND read_at IS NULL`),

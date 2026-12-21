@@ -138,8 +138,8 @@
           <span class="tile-sub" id="tile-profile-sub">Who you are and who you're looking for</span>
         </button>
         <button class="tile" id="tile-tokens" type="button">
-          <span class="tile-icon">🪙</span><span class="tile-title">Tokens &amp; tip menu</span>
-          <span class="tile-sub" id="tile-tokens-sub">Buy tokens and set up your tip menu</span>
+          <span class="tile-icon">🪙</span><span class="tile-title">Tokens &amp; gifts</span>
+          <span class="tile-sub" id="tile-tokens-sub">Buy tokens to send gifts</span>
         </button>
         <button class="tile" id="tile-premium" type="button">
           <span class="tile-icon">👑</span><span class="tile-title">Premium</span>
@@ -174,7 +174,7 @@
     </div>
   </section>
 
-  <!-- Tokens & tip menu -->
+  <!-- Tokens & gifts -->
   <section id="tokens-screen" class="screen">
     <div class="card narrow wide">
       <div class="row between"><h2>Tokens</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
@@ -185,14 +185,9 @@
       <div id="packages" class="packages"></div>
       <p id="buy-msg" class="small"></p>
 
-      <h3>Your tip menu</h3>
-      <p class="muted small">People you're on a video date with can tip you for these. Items marked 18+ only show in 18+ Explicit categories. Leave it empty if you don't want tips.</p>
-      <div id="menu-items" class="menu-items"></div>
-      <div class="row">
-        <button id="add-item" class="ghost" type="button">+ Add item</button>
-        <button id="save-menu" class="primary" type="button">Save tip menu</button>
-      </div>
-      <p id="menu-save-msg" class="small"></p>
+      <h3>Gifts</h3>
+      <p class="muted small">Send gifts during video dates (🎁 button) or in messages. Gifts you receive add their tokens to your balance. <span id="gifts-received"></span></p>
+      <div id="gift-catalog" class="gift-grid static"></div>
 
       <h3>History</h3>
       <ul id="history" class="history"></ul>
@@ -222,6 +217,7 @@
       </header>
       <div id="convo-messages" class="convo-messages"></div>
       <form id="convo-form" class="convo-form">
+        <button type="button" id="convo-gift" class="ghost gift-icon-btn" title="Send a gift" aria-label="Send a gift">🎁</button>
         <input id="convo-input" maxlength="1000" placeholder="Message…" autocomplete="off" />
         <button class="primary" id="convo-send">Send</button>
       </form>
@@ -281,8 +277,8 @@
           <li>Everyone verifies a government ID before their first video date, so you know who you're meeting is an adult.</li>
           <li>Your camera starts hidden with every new person. Only show it when you're comfortable.</li>
           <li>Don't share your full name, address, workplace or money details.</li>
-          <li>Anyone asking for money, gift cards or to move to another app quickly is likely a scam. Only ever tip with QuickFlirt tokens.</li>
-          <li>Tips are final. Nobody is owed anything for a tip: everyone can still say no or leave at any time.</li>
+          <li>Anyone asking for money, gift cards or to move to another app quickly is likely a scam. Only ever send QuickFlirt gifts.</li>
+          <li>Gifts are final. Nobody is owed anything for a gift: everyone can still say no or leave at any time.</li>
           <li>Tap <b>Next</b> to leave any chat instantly.</li>
         </ul>
       </div>
@@ -380,10 +376,10 @@
             <div id="p-interests" class="chips mini"></div>
             <div id="p-bio" class="muted small"></div>
             <div id="p-cam" class="small badge">Camera hidden</div>
-            <div id="p-tipmenu" class="small badge tipmenu-badge hidden">🪙 Has a tip menu</div>
           </div>
           <div id="liked-badge" class="liked-badge hidden">♥ They liked you</div>
           <div id="cat-chip" class="cat-chip hidden"></div>
+          <div id="gift-burst" class="gift-burst hidden"><span class="gb-icon"></span><span class="gb-text"></span></div>
         </div>
         <div class="local-wrap">
           <video id="local" autoplay playsinline muted></video>
@@ -394,7 +390,7 @@
         <button id="cam-btn" class="toggle">Show my camera</button>
         <button id="mic-btn" class="toggle on">Mic on</button>
         <button id="like-btn" class="like" disabled>♥ Like</button>
-        <button id="tip-btn" class="tip" disabled>🪙 Tip</button>
+        <button id="gift-btn" class="tip" disabled>🎁 Gift</button>
         <button id="next-btn" class="primary">Next</button>
         <button id="end-call-btn" class="danger hidden">End call</button>
         <button id="report-btn" class="danger" disabled>Report</button>
@@ -481,20 +477,17 @@
     </form>
   </dialog>
 
-  <!-- Tip dialog -->
-  <dialog id="tip-dialog">
-    <form method="dialog" id="tip-form">
-      <div class="row between"><h3>Tip <span id="tip-name"></span></h3><span class="balance-chip static">🪙 <span class="bal">0</span></span></div>
-      <div id="tip-menu-list" class="tip-menu-list"></div>
-      <label>Custom tip
-        <div class="row"><input type="number" id="tip-amount" min="1" max="5000" placeholder="Tokens" /><button type="button" id="tip-custom" class="primary">Send</button></div>
-      </label>
-      <p id="tip-msg" class="small"></p>
-      <div id="tip-buy" class="hidden">
+  <!-- Gift dialog (video dates and conversations) -->
+  <dialog id="gift-dialog">
+    <form method="dialog">
+      <div class="row between"><h3>Send <span id="gift-name"></span> a gift</h3><span class="balance-chip static">🪙 <span class="bal">0</span></span></div>
+      <div id="gift-list" class="gift-grid"></div>
+      <p id="gift-msg" class="small"></p>
+      <div id="gift-buy" class="hidden">
         <p class="small muted">Get more tokens:</p>
-        <div id="tip-packages" class="packages compact"></div>
+        <div id="gift-packages" class="packages compact"></div>
       </div>
-      <p class="muted small">Tips are final and can't be refunded. Never send money outside QuickFlirt.</p>
+      <p class="muted small">Gifts are final and can't be refunded. Never send money outside QuickFlirt.</p>
       <div class="row end"><button value="close" class="ghost" formnovalidate>Close</button></div>
     </form>
   </dialog>

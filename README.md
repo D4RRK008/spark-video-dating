@@ -24,7 +24,7 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - **Matches & messages** (menu): everyone you matched with, newest conversation first, with unread counts and who's online.
   Text chat with any match; messages arrive instantly while the app is open.
 - **📹 Call** in a conversation rings the other person (incoming-call screen with Answer / Decline, for 30 seconds).
-  Calls are "Private call" video dates: cameras start hidden, tips work, explicit tip-menu items stay hidden.
+  Calls are "Private call" video dates: cameras start hidden, gifts work, and they follow the no-nudity rules.
 - **⋯** in a conversation: view profile, report (moderators can read the conversation), or unmatch (blocks for good).
 - Limits: messages only between matches, up to 200 an hour per person.
 
@@ -81,13 +81,15 @@ People pick a category before video dating and are only matched within it. The l
 - In no-nudity categories, "Nudity or sexual content" is a report reason; every report records its category.
 - `EXPLICIT_CATEGORIES=off` hides the explicit categories (for example if a payment provider or app store requires it).
 
-## Tokens and tip menus
-- People buy tokens (packages and prices in `tokens.js`) from **Menu → Tokens & tip menu**, or right inside the tip
-  window when they run out during a date.
-- Everyone can set up a **tip menu** of up to 10 items with a price in tokens. Items marked 18+ only show in
-  18+ Explicit categories. During a video date, the **🪙 Tip** button shows the other person's menu and allows a custom tip.
-- Every token movement is recorded in the `token_ledger` table, and tips move tokens all-or-nothing.
+## Tokens and gifts
+- People buy tokens (packages and prices in `tokens.js`) from **Menu → Tokens & gifts**, or right inside the gift
+  window when they run out.
+- **Gifts** (🌹 Rose 5 tokens up to 👑 Crown 2,000; the list and prices are in `gifts.js`) can be sent during a video
+  date with the **🎁 Gift** button (a big animated gift pops up for both people) or in a conversation with 🎁 next to
+  the message box. The gift's tokens go to the person who receives it.
+- Every token movement is recorded in the `token_ledger` table, and gifts move tokens all-or-nothing.
 - Support API: `GET /admin/orders`; `POST /admin/users/:id/tokens` with `{"amount": 50, "note": "refund"}` (negative removes).
+- Tip menus and custom tips were removed. Older tips still show in people's token history.
 
 **Payments.** `PAYMENTS_PROVIDER` controls buying:
 - `off` (default; production): the packages show "coming soon".
@@ -97,7 +99,7 @@ Real payments need an adult-friendly payment processor such as CCBill, Segpay, E
 don't allow sexually explicit services). `payments.js` explains where it plugs in: the processor's webhook calls
 `completeOrder()`, which credits each order exactly once.
 
-**Not built yet: cashing out.** Tokens people receive add to their balance and can be spent on tips, but can't be
+**Not built yet: cashing out.** Tokens people receive from gifts add to their balance and can be spent on gifts, but can't be
 withdrawn as money. Paying people out needs ID verification of every earner, tax forms and a payout provider.
 
 ## ID verification

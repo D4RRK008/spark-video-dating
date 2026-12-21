@@ -14,6 +14,7 @@ const ALL_CATEGORIES = require('./categories');
 const TOKENS = require('./tokens');
 const payments = require('./payments');
 const INTERESTS = require('./interests');
+const GIFTS = require('./gifts');
 const push = require('./push');
 
 const PORT = process.env.PORT || 3000;
@@ -82,7 +83,7 @@ const PHOTO_FLAGS = {
 const photoTries = new Map(); // userId -> { n, reset }
 push.init(DATA_DIR);
 
-// A video call between two matches. Not an explicit category: explicit tip-menu items stay hidden.
+// A video call between two matches. It counts as a no-nudity category (like "Just chatting").
 const PRIVATE_CALL = { id: 'private', icon: '📞', name: 'Private call', explicit: false };
 const CALL_RING_MS = 30e3;
 const REPORT_REASONS = ['underage', 'non-consensual', 'explicit-in-sfw', 'harassment', 'scam', 'other'];
@@ -250,7 +251,7 @@ app.put('/api/profile', requireAuth, (req, res) => {
 app.get('/api/stats', requireAuth, (req, res) => res.json({ online: live.size }));
 
 // Choices the app needs to draw its screens.
-app.get('/api/options', (req, res) => res.json({ interests: INTERESTS.LIST, maxInterests: INTERESTS.MAX, premium: TOKENS.premium }));
+app.get('/api/options', (req, res) => res.json({ interests: INTERESTS.LIST, maxInterests: INTERESTS.MAX, premium: TOKENS.premium, gifts: GIFTS }));
 
 // Counts for the menu badges.
 app.get('/api/summary', requireAuth, (req, res) => {
@@ -316,7 +317,7 @@ app.get('/api/conversations', requireAuth, (req, res) => {
     const last = q.lastMessage.get({ a: me, b: m.id });
     return {
       ...publicProfile(m), matchedAt: m.matched_at, online: inboxOnline(m.id),
-      last: last ? { text: last.body, mine: last.from_id === me, at: last.created_at } : null,
+      last: last ? { text: last.body, gift: last.gift, mine: last.from_id === me, at: last.created_at } : null,
       unread: q.unreadFrom.get(me, m.id).n,
     };
   }).sort((x, y) => (y.last?.at || y.matchedAt).localeCompare(x.last?.at || x.matchedAt));
@@ -332,7 +333,7 @@ app.get('/api/messages/:id', requireAuth, (req, res) => {
   if (q.markRead.run(me, other).changes) notifyUser(me, 'unread-changed', {});
   res.json({
     partner: { ...publicProfile(them), online: inboxOnline(other) },
-    messages: rows.map(m => ({ id: m.id, mine: m.from_id === me, text: m.body, at: m.created_at })),
+    messages: rows.map(m => ({ id: m.id, mine: m.from_id === me, text: m.body, gift: m.gift, at: m.created_at })),
     more: rows.length === 50,
   });
 });
@@ -346,12 +347,36 @@ app.post('/api/messages/:id', requireAuth, (req, res) => {
   const text = clean(req.body.text, 1000);
   if (!text) return res.status(400).json({ error: 'Type a message first.' });
   if (q.recentMessagesFrom.get(meU.id).n >= MSG_MAX_PER_HOUR) return res.status(429).json({ error: "You're sending messages too fast. Take a short break." });
-  const { lastInsertRowid } = q.addMessage.run(meU.id, other, text);
+  const { lastInsertRowid } = q.addMessage.run(meU.id, other, text, null);
   const at = new Date().toISOString().slice(0, 19).replace('T', ' ');
   const msg = { id: Number(lastInsertRowid), text, at };
   notifyUser(other, 'message', { ...msg, from: publicProfile(meU) },
     { title: meU.name, body: 'Sent you a message', url: `/?chat=${meU.id}`, tag: `msg-${meU.id}` });
   res.json({ ...msg, mine: true });
+});
+
+// Send a gift in a conversation: { giftId }
+app.post('/api/messages/:id/gift', requireAuth, (req, res) => {
+  const meU = req.user, other = Number(req.params.id);
+  const them = q.userById.get(other);
+  const gift = giftById(String(req.body.giftId || ''));
+  if (meU.status !== 'active') return res.status(403).json({ error: 'Your account is not active.' });
+  if (!them || them.status !== 'active' || !q.isMatch.get({ a: meU.id, b: other }))
+    return res.status(404).json({ error: 'This conversation is no longer available.' });
+  if (!gift) return res.status(400).json({ error: 'That gift is not available.' });
+  if (giftTooSoon(meU.id)) return res.status(429).json({ error: 'Slow down a little.' });
+  if (!transferGift(meU.id, other, gift)) return res.status(400).json({ error: 'Not enough tokens.', needTokens: true });
+  const text = `Sent ${gift.icon} ${gift.name}`;
+  const { lastInsertRowid } = q.addMessage.run(meU.id, other, text, gift.id);
+  const at = new Date().toISOString().slice(0, 19).replace('T', ' ');
+  const msg = { id: Number(lastInsertRowid), text, gift: gift.id, at };
+  const balance = q.balance.get(meU.id).tokens;
+  live.get(meU.id)?.socket.emit('balance', balance);
+  live.get(other)?.socket.emit('balance', q.balance.get(other).tokens);
+  notifyUser(other, 'message', { ...msg, from: publicProfile(meU) },
+    { title: meU.name, body: `Sent you a gift ${gift.icon}`, url: `/?chat=${meU.id}`, tag: `msg-${meU.id}` });
+  console.log(`[gift] user ${meU.id} -> user ${other}: ${gift.id} (${gift.tokens}) in messages`);
+  res.json({ ...msg, mine: true, balance });
 });
 
 app.post('/api/messages/:id/read', requireAuth, (req, res) => {
@@ -433,7 +458,7 @@ app.post('/api/push/test', requireAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
-// ---- Tokens & tip menus ---------------------------------------------------------
+// ---- Tokens & gifts -------------------------------------------------------------
 app.get('/api/tokens', requireAuth, (req, res) => {
   res.json({
     balance: req.user.tokens,
@@ -441,8 +466,7 @@ app.get('/api/tokens', requireAuth, (req, res) => {
     currency: TOKENS.currency,
     packages: TOKENS.packages,
     history: q.ledger.all(req.user.id),
-    menu: q.tipMenu.all(req.user.id).map(i => ({ ...i, explicit: !!i.explicit })),
-    limits: { maxMenuItems: TOKENS.maxMenuItems, maxItemTokens: TOKENS.maxItemTokens, minTip: TOKENS.minTip, maxTip: TOKENS.maxTip },
+    giftsReceived: q.giftsReceived.get(req.user.id).n,
   });
 });
 
@@ -458,40 +482,25 @@ app.post('/api/tokens/buy', requireAuth, (req, res) => {
   }
 });
 
-app.put('/api/tip-menu', requireAuth, (req, res) => {
-  const items = Array.isArray(req.body.items) ? req.body.items : null;
-  if (!items) return res.status(400).json({ error: 'items must be a list' });
-  if (items.length > TOKENS.maxMenuItems) return res.status(400).json({ error: `Up to ${TOKENS.maxMenuItems} items.` });
-  const clean_ = [];
-  for (const it of items) {
-    const label = clean(it?.label, 60);
-    const tokens = Math.floor(Number(it?.tokens));
-    if (!label) return res.status(400).json({ error: 'Every item needs a description.' });
-    if (!(tokens >= 1 && tokens <= TOKENS.maxItemTokens)) return res.status(400).json({ error: `Prices must be 1 to ${TOKENS.maxItemTokens} tokens.` });
-    clean_.push({ label, tokens, explicit: it.explicit ? 1 : 0 });
-  }
-  transaction(() => {
-    q.clearTipMenu.run(req.user.id);
-    clean_.forEach((it, i) => q.addTipItem.run(req.user.id, it.label, it.tokens, it.explicit, i));
-  });
-  res.json({ menu: q.tipMenu.all(req.user.id).map(i => ({ ...i, explicit: !!i.explicit })) });
-});
+const giftById = id => GIFTS.find(g => g.id === id);
+const giftLabel = g => `${g.icon} ${g.name}`;
 
-// What a partner sees: explicit items only in 18+ Explicit categories.
-function visibleTipMenu(userId, categoryId) {
-  const explicitOk = !!categoryById(categoryId)?.explicit;
-  return q.tipMenu.all(userId).filter(i => explicitOk || !i.explicit).map(({ id, label, tokens }) => ({ id, label, tokens }));
-}
-
-// Move tokens from one person to another, all-or-nothing. Returns false if the sender can't afford it.
-function transferTip(fromId, toId, amount, note) {
+// Send a gift: moves the tokens all-or-nothing. Returns false if the sender can't afford it.
+function transferGift(fromId, toId, gift) {
   return transaction(() => {
-    if (q.debit.run({ amount, id: fromId }).changes !== 1) return false;
-    q.credit.run(amount, toId);
-    q.addLedger.run(fromId, -amount, 'tip_sent', toId, null, note);
-    q.addLedger.run(toId, amount, 'tip_received', fromId, null, note);
+    if (q.debit.run({ amount: gift.tokens, id: fromId }).changes !== 1) return false;
+    q.credit.run(gift.tokens, toId);
+    q.addLedger.run(fromId, -gift.tokens, 'gift_sent', toId, null, giftLabel(gift));
+    q.addLedger.run(toId, gift.tokens, 'gift_received', fromId, null, giftLabel(gift));
     return true;
   });
+}
+const giftTimes = new Map(); // userId -> last gift time (flood guard)
+function giftTooSoon(userId) {
+  const now = Date.now();
+  if (now - (giftTimes.get(userId) || 0) < 700) return true;
+  giftTimes.set(userId, now);
+  return false;
 }
 
 app.get('/api/categories', requireAuth, (req, res) => {
@@ -950,8 +959,8 @@ function pair(initiator, answerer, category) {
   const shared = sharedInterests(initiator.user, answerer.user);
   const entry = answerer, other = initiator;
   const alreadyLikedYou = (a, b) => !!q.likes.get(a.user.id, b.user.id);
-  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category, shared, tipMenu: visibleTipMenu(entry.user.id, category.id) });
-  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category, shared, tipMenu: visibleTipMenu(other.user.id, category.id) });
+  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category, shared });
+  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category, shared });
   // Likes persist, so a person who liked you before still shows as liking you.
   if (alreadyLikedYou(entry, other)) other.socket.emit('partner-liked');
   if (alreadyLikedYou(other, entry)) entry.socket.emit('partner-liked');
@@ -1076,7 +1085,6 @@ io.on('connection', socket => {
   const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false, category: null, callId: null };
   live.set(userId, entry);
   let lastMsg = 0;
-  let lastTip = 0;
 
   const partnerOf = () => entry.partner && live.get(entry.partner);
 
@@ -1146,37 +1154,21 @@ io.on('connection', socket => {
     if (msg) p.socket.emit('chat', msg);
   });
 
-  // tip: { itemId } for a tip-menu item, or { amount } for a custom tip
-  socket.on('tip', (data, ack) => {
+  // gift: { giftId } during a video date, with an ack callback.
+  socket.on('gift', (data, ack) => {
     const reply = typeof ack === 'function' ? ack : () => {};
     const p = partnerOf();
     if (!p) return reply({ ok: false, error: "You're not in a video date." });
-    const now = Date.now();
-    if (now - lastTip < 800) return reply({ ok: false, error: 'Slow down a little.' });
-    lastTip = now;
-
-    let amount, label = null;
-    if (data?.itemId != null) {
-      const item = q.tipItem.get(Number(data.itemId), p.user.id);
-      if (!item || (item.explicit && !categoryById(entry.category)?.explicit)) return reply({ ok: false, error: 'That item is not available.' });
-      amount = item.tokens;
-      label = item.label;
-    } else {
-      amount = Math.floor(Number(data?.amount));
-      if (!(amount >= TOKENS.minTip && amount <= TOKENS.maxTip))
-        return reply({ ok: false, error: `Tips must be ${TOKENS.minTip} to ${TOKENS.maxTip} tokens.` });
-    }
-    const me = q.userById.get(userId);
-    const note = label ? `Tip menu: ${label}` : 'Tip';
-    if (!transferTip(userId, p.user.id, amount, note)) return reply({ ok: false, error: 'Not enough tokens.', needTokens: true });
-
+    const gift = giftById(String(data?.giftId || ''));
+    if (!gift) return reply({ ok: false, error: 'That gift is not available.' });
+    if (giftTooSoon(userId)) return reply({ ok: false, error: 'Slow down a little.' });
+    if (!transferGift(userId, p.user.id, gift)) return reply({ ok: false, error: 'Not enough tokens.', needTokens: true });
     const myBalance = q.balance.get(userId).tokens;
-    const theirBalance = q.balance.get(p.user.id).tokens;
-    console.log(`[tip] user ${userId} -> user ${p.user.id}: ${amount}${label ? ` (${label})` : ''}`);
+    console.log(`[gift] user ${userId} -> user ${p.user.id}: ${gift.id} (${gift.tokens}) on video`);
     reply({ ok: true, balance: myBalance });
     socket.emit('balance', myBalance);
-    p.socket.emit('balance', theirBalance);
-    p.socket.emit('tipped', { from: me.name, amount, label });
+    p.socket.emit('balance', q.balance.get(p.user.id).tokens);
+    p.socket.emit('gift', { from: q.userById.get(userId).name, giftId: gift.id });
   });
 
   socket.on('like', () => {

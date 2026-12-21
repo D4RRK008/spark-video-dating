@@ -23,7 +23,6 @@ let inMatch = false;
 let partner = null;
 let category = null;          // the category picked for this session
 let explicitConsent = false;  // confirmed the explicit-category checklist this session
-let partnerTipMenu = [];      // the current partner's tip menu
 let tokenInfo = null;         // packages, payment mode and limits from /api/tokens
 let options = { interests: [], maxInterests: 5, premium: { tokens: 300, days: 30 } };
 let inbox = null;             // always-on connection for messages, matches and calls
@@ -160,7 +159,7 @@ function connectInbox() {
       addConvoMsg({ ...m, mine: false });
       api('POST', `/api/messages/${m.from.id}/read`).catch(() => {});
     } else {
-      toast(`💬 ${m.from.name}: ${m.text.slice(0, 60)}`);
+      toast(m.gift ? `🎁 ${m.from.name} sent you ${m.text.replace(/^Sent /, '')}` : `💬 ${m.from.name}: ${m.text.slice(0, 60)}`);
       refreshBadges();
       if ($('matches-screen').classList.contains('active')) openMatches(true);
     }
@@ -398,7 +397,9 @@ async function openMatches(quiet = false) {
       name.textContent = `${m.name}, ${m.age}${m.premium ? ' 👑' : ''}`;
       const last = document.createElement('span');
       last.className = 'muted small last';
-      last.textContent = m.last ? (m.last.mine ? 'You: ' : '') + m.last.text : 'New match! Say hi 👋';
+      last.textContent = !m.last ? 'New match! Say hi 👋'
+        : m.last.gift ? (m.last.mine ? 'You sent a gift 🎁' : 'Sent you a gift 🎁')
+        : (m.last.mine ? 'You: ' : '') + m.last.text;
       mid.append(name, last);
       const right = document.createElement('div');
       right.className = 'convo-right';
@@ -421,7 +422,13 @@ function addConvoMsg(m, prepend = false) {
   const box = $('convo-messages');
   const div = document.createElement('div');
   div.className = 'cmsg ' + (m.mine ? 'me' : 'them');
-  div.textContent = m.text;
+  const g = m.gift && giftById(m.gift);
+  if (g) {
+    div.classList.add('gift-msg');
+    const icon = document.createElement('span'); icon.className = 'gm-icon'; icon.textContent = g.icon;
+    const label = document.createElement('span'); label.textContent = m.mine ? `You sent ${g.name}` : `Sent you ${g.name}`;
+    div.append(icon, label);
+  } else div.textContent = m.text;
   const t = document.createElement('span');
   t.className = 'cmsg-time';
   t.textContent = timeAgo(m.at);
@@ -601,7 +608,7 @@ function openAccount() {
   show('account');
 }
 
-// ---- Tokens & tip menu -------------------------------------------------------------
+// ---- Tokens ----------------------------------------------------------------------------
 function setBalance(n) {
   if (me) me.tokens = n;
   document.querySelectorAll('.bal').forEach(el => (el.textContent = n.toLocaleString()));
@@ -654,7 +661,6 @@ async function buyPackage(p, btn, msgEl) {
 async function openTokens() {
   show('tokens-screen');
   $('buy-msg').textContent = '';
-  $('menu-save-msg').textContent = '';
   $('history').innerHTML = '<li class="muted small">Loading…</li>';
   try { await loadTokenInfo(); } catch { $('buy-msg').textContent = 'Could not load tokens.'; return; }
   const note = $('pay-note');
@@ -662,58 +668,10 @@ async function openTokens() {
   note.textContent = tokenInfo.provider === 'test' ? 'Test mode: no money is charged and tokens are free.'
     : tokenInfo.provider === 'off' ? 'Buying tokens is coming soon.' : '';
   renderPackages($('packages'), $('buy-msg'));
-  renderMenuEditor(tokenInfo.menu);
+  renderGiftGrid($('gift-catalog'), null);
+  $('gifts-received').textContent = tokenInfo.giftsReceived ? `You've received ${tokenInfo.giftsReceived.toLocaleString()} ${tokenInfo.giftsReceived === 1 ? 'gift' : 'gifts'} so far.` : '';
   renderHistory(tokenInfo.history);
 }
-
-function menuRow(item = { label: '', tokens: '', explicit: false }) {
-  const row = document.createElement('div');
-  row.className = 'menu-item';
-  const label = document.createElement('input');
-  label.maxLength = 60; label.placeholder = 'e.g. Say my name'; label.value = item.label; label.className = 'mi-label';
-  const tokens = document.createElement('input');
-  tokens.type = 'number'; tokens.min = 1; tokens.max = tokenInfo.limits.maxItemTokens; tokens.placeholder = 'Tokens';
-  tokens.value = item.tokens; tokens.className = 'mi-tokens';
-  const ex = document.createElement('label'); ex.className = 'check';
-  ex.innerHTML = '<input type="checkbox" class="mi-explicit" /> 18+';
-  ex.querySelector('input').checked = !!item.explicit;
-  const x = document.createElement('button'); x.type = 'button'; x.className = 'x'; x.textContent = '✕'; x.title = 'Remove';
-  x.onclick = () => row.remove();
-  row.append(label, tokens, ex, x);
-  return row;
-}
-
-function renderMenuEditor(items) {
-  const box = $('menu-items');
-  box.innerHTML = '';
-  items.forEach(i => box.appendChild(menuRow(i)));
-  if (!items.length) box.appendChild(menuRow());
-}
-
-$('add-item').onclick = () => {
-  if ($('menu-items').children.length >= tokenInfo.limits.maxMenuItems) {
-    $('menu-save-msg').className = 'small err-text';
-    $('menu-save-msg').textContent = `Up to ${tokenInfo.limits.maxMenuItems} items.`;
-    return;
-  }
-  $('menu-items').appendChild(menuRow());
-};
-
-$('save-menu').onclick = async () => {
-  const items = [...$('menu-items').children]
-    .map(r => ({ label: r.querySelector('.mi-label').value.trim(), tokens: r.querySelector('.mi-tokens').value, explicit: r.querySelector('.mi-explicit').checked }))
-    .filter(i => i.label || i.tokens);
-  const msg = $('menu-save-msg');
-  try {
-    const r = await api('PUT', '/api/tip-menu', { items });
-    renderMenuEditor(r.menu);
-    msg.className = 'small ok-text';
-    msg.textContent = r.menu.length ? 'Tip menu saved.' : 'Tip menu cleared.';
-  } catch (ex) {
-    msg.className = 'small err-text';
-    msg.textContent = ex.message;
-  }
-};
 
 async function renderHistory(history) {
   if (!history) history = (await loadTokenInfo()).history;
@@ -725,6 +683,8 @@ async function renderHistory(history) {
     const what = document.createElement('span');
     const who = h.other_name || 'a deleted user';
     what.textContent = h.kind === 'purchase' ? 'Bought tokens'
+      : h.kind === 'gift_sent' ? `${h.note || 'Gift'} to ${who}`
+      : h.kind === 'gift_received' ? `${h.note || 'Gift'} from ${who}`
       : h.kind === 'tip_sent' ? `Tip to ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
       : h.kind === 'tip_received' ? `Tip from ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
       : h.kind === 'premium' ? `👑 ${h.note || 'Premium'}`
@@ -737,56 +697,89 @@ async function renderHistory(history) {
   }
 }
 
-// ---- Tipping during a video date --------------------------------------------------
-async function openTip() {
-  if (!inMatch) return;
-  if (!tokenInfo) { try { await loadTokenInfo(); } catch {} }
-  $('tip-name').textContent = partner?.name || '';
-  $('tip-msg').textContent = '';
-  $('tip-buy').classList.add('hidden');
-  $('tip-amount').value = '';
-  const list = $('tip-menu-list');
-  list.innerHTML = '';
-  if (!partnerTipMenu.length) list.innerHTML = `<p class="muted small">${partner?.name || 'They'} hasn't set up a tip menu. You can still send a custom tip.</p>`;
-  for (const item of partnerTipMenu) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = 'tip-item';
-    b.innerHTML = '<span class="what"></span><span class="cost"></span>';
-    b.querySelector('.what').textContent = item.label;
-    b.querySelector('.cost').textContent = `🪙 ${item.tokens.toLocaleString()}`;
-    b.onclick = () => sendTip({ itemId: item.id }, item.tokens, item.label);
-    list.appendChild(b);
-  }
-  $('tip-dialog').showModal();
-}
-$('tip-btn').onclick = openTip;
-$('tip-custom').onclick = () => {
-  const n = Math.floor(Number($('tip-amount').value));
-  if (!(n >= 1)) { $('tip-msg').className = 'small err-text'; $('tip-msg').textContent = 'Enter how many tokens to send.'; return; }
-  sendTip({ amount: n }, n, null);
-};
+// ---- Gifts (video dates and conversations) -------------------------------------------
+const giftById = id => (options.gifts || []).find(g => g.id === id);
+let giftTarget = null; // 'video', or a user id for a conversation
 
-function sendTip(payload, amount, label) {
-  if (!socket) return;
-  const msg = $('tip-msg');
+// onPick(gift) sends it; without onPick the grid is just a price list.
+function renderGiftGrid(box, onPick) {
+  box.innerHTML = '';
+  for (const g of options.gifts || []) {
+    const b = document.createElement(onPick ? 'button' : 'div');
+    if (onPick) { b.type = 'button'; b.onclick = () => onPick(g, b); }
+    b.className = 'gift';
+    b.innerHTML = '<span class="g-icon"></span><span class="g-name"></span><span class="g-cost"></span>';
+    b.querySelector('.g-icon').textContent = g.icon;
+    b.querySelector('.g-name').textContent = g.name;
+    b.querySelector('.g-cost').textContent = `🪙 ${g.tokens.toLocaleString()}`;
+    box.appendChild(b);
+  }
+}
+
+async function openGifts(target, name) {
+  giftTarget = target;
+  if (!tokenInfo) { try { await loadTokenInfo(); } catch {} }
+  $('gift-name').textContent = name || '';
+  $('gift-msg').textContent = '';
+  $('gift-buy').classList.add('hidden');
+  renderGiftGrid($('gift-list'), sendGift);
+  $('gift-dialog').showModal();
+}
+$('gift-btn').onclick = () => inMatch && openGifts('video', partner?.name);
+$('convo-gift').onclick = () => convo?.partner && openGifts(convo.partner.id, convo.partner.name);
+
+function giftFailed(error, needTokens) {
+  const msg = $('gift-msg');
+  msg.className = 'small err-text';
+  msg.textContent = error || "The gift couldn't be sent.";
+  if (needTokens && tokenInfo && tokenInfo.provider !== 'off') {
+    renderPackages($('gift-packages'), msg);
+    $('gift-buy').classList.remove('hidden');
+  }
+}
+
+async function sendGift(g, btn) {
+  const msg = $('gift-msg');
   msg.className = 'small';
   msg.textContent = 'Sending…';
-  socket.emit('tip', payload, res => {
-    if (!res?.ok) {
-      msg.className = 'small err-text';
-      msg.textContent = res?.error || 'Tip failed.';
-      if (res?.needTokens && tokenInfo && tokenInfo.provider !== 'off') {
-        renderPackages($('tip-packages'), msg);
-        $('tip-buy').classList.remove('hidden');
-      }
-      return;
-    }
-    setBalance(res.balance);
+  btn.disabled = true;
+  const done = balance => {
+    setBalance(balance);
     msg.className = 'small ok-text';
-    msg.textContent = `Sent ${amount.toLocaleString()} tokens.`;
-    addMsg(`🪙 You tipped ${amount.toLocaleString()} tokens${label ? ` · ${label}` : ''}`, 'tipmsg');
-  });
+    msg.textContent = `Sent ${g.icon} ${g.name}!`;
+    btn.disabled = false;
+  };
+  if (giftTarget === 'video') {
+    if (!socket || !inMatch) return giftFailed("You're not in a video date.");
+    socket.emit('gift', { giftId: g.id }, res => {
+      if (!res?.ok) { btn.disabled = false; return giftFailed(res?.error, res?.needTokens); }
+      done(res.balance);
+      addMsg(`🎁 You sent ${g.icon} ${g.name}`, 'tipmsg');
+      giftBurst(g, 'You sent');
+    });
+    return;
+  }
+  try {
+    const r = await api('POST', `/api/messages/${giftTarget}/gift`, { giftId: g.id });
+    done(r.balance);
+    if (convo?.id === giftTarget) addConvoMsg(r);
+  } catch (ex) {
+    btn.disabled = false;
+    giftFailed(ex.message, ex.message === 'Not enough tokens.');
+  }
+}
+
+// Big animated gift over the video.
+let burstTimer = null;
+function giftBurst(g, text) {
+  const el = $('gift-burst');
+  el.querySelector('.gb-icon').textContent = g.icon;
+  el.querySelector('.gb-text').textContent = `${text} ${g.name}`;
+  el.classList.remove('hidden', 'go');
+  void el.offsetWidth; // restart the animation
+  el.classList.add('go');
+  clearTimeout(burstTimer);
+  burstTimer = setTimeout(() => el.classList.add('hidden'), 2600);
 }
 
 // ---- Category picker ------------------------------------------------------------
@@ -1319,8 +1312,8 @@ async function flushIce() {
 // ---- Socket: matching lifecycle ----------------------------------------------
 function setInMatch(on) {
   inMatch = on;
-  ['like-btn', 'tip-btn', 'report-btn', 'chat-input', 'send-btn'].forEach(id => ($(id).disabled = !on));
-  if (!on && $('tip-dialog').open) $('tip-dialog').close();
+  ['like-btn', 'gift-btn', 'report-btn', 'chat-input', 'send-btn'].forEach(id => ($(id).disabled = !on));
+  if (!on && giftTarget === 'video' && $('gift-dialog').open) $('gift-dialog').close();
   $('partner-card').classList.toggle('hidden', !on);
   $('liked-badge').classList.add('hidden');
   $('like-btn').classList.remove('done');
@@ -1383,10 +1376,8 @@ function connect() {
 
   socket.on('searching', () => { if (!callMode) searchingUI(); });
 
-  socket.on('matched', async ({ partner: p, initiator, tipMenu, shared = [] }) => {
+  socket.on('matched', async ({ partner: p, initiator, shared = [] }) => {
     partner = p;
-    partnerTipMenu = tipMenu || [];
-    $('p-tipmenu').classList.toggle('hidden', !partnerTipMenu.length);
     setCamera(false);
     setInMatch(true);
     if (callMode) $('end-call-btn').textContent = 'End call';
@@ -1437,10 +1428,10 @@ function connect() {
 
   socket.on('chat', text => addMsg(text, 'them'));
   socket.on('balance', n => setBalance(n));
-  socket.on('tipped', t => {
-    const what = `${t.amount.toLocaleString()} tokens${t.label ? ` · ${t.label}` : ''}`;
-    addMsg(`🪙 ${t.from} tipped you ${what}`, 'tipmsg');
-    toast(`🪙 ${t.from} tipped you ${t.amount.toLocaleString()}!`);
+  socket.on('gift', ({ from, giftId }) => {
+    const g = giftById(giftId) || { icon: '🎁', name: 'a gift' };
+    addMsg(`🎁 ${from} sent you ${g.icon} ${g.name}`, 'tipmsg');
+    giftBurst(g, `${from} sent you`);
   });
   socket.on('partner-liked', () => { if (!callMode) $('liked-badge').classList.remove('hidden'); });
   socket.on('mutual', p => {

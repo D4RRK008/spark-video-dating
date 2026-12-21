@@ -9,5 +9,9 @@ module.exports = {
   ],
 };
 
+// A tiny package only the owner's accounts (ID_CHECK_EXEMPT_EMAILS) can see, for testing real payments.
+// $0.50 is the smallest charge Stripe allows.
+module.exports.ownerTestPackage = { id: 'owner-test', tokens: 1, priceCents: 50, tag: 'Owner test' };
+
 // Premium membership, paid for with tokens. Edit the price and length here.
 module.exports.premium = { tokens: 300, days: 30 };

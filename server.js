@@ -487,7 +487,7 @@ app.get('/api/tokens', requireAuth, (req, res) => {
     balance: req.user.tokens,
     provider: payments.PROVIDER,
     currency: TOKENS.currency,
-    packages: TOKENS.packages,
+    packages: payments.packagesFor(isExempt(req.user)),
     history: q.ledger.all(req.user.id),
     giftsReceived: q.giftsReceived.get(req.user.id).n,
   });
@@ -499,7 +499,7 @@ const siteUrl = req => (process.env.PUBLIC_URL || process.env.RENDER_EXTERNAL_UR
 app.post('/api/tokens/buy', requireAuth, async (req, res) => {
   if (req.user.status !== 'active') return res.status(403).json({ error: 'Your account is not active.' });
   try {
-    const result = await payments.startPurchase(req.user, String(req.body.packageId || ''), siteUrl(req));
+    const result = await payments.startPurchase(req.user, String(req.body.packageId || ''), siteUrl(req), isExempt(req.user));
     if (result.balance !== undefined) live.get(req.user.id)?.socket.emit('balance', result.balance);
     res.json(result);
   } catch (err) {

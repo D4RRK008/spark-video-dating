@@ -30,8 +30,13 @@ if (PROVIDER === 'stripe') console.log(`[payments] Stripe ${STRIPE_KEY.startsWit
 
 const httpError = (status, message) => Object.assign(new Error(message), { status });
 
-function packageById(id) {
+// includeOwnerTest: the caller is an owner account, so the hidden $0.50 test package is allowed.
+function packageById(id, includeOwnerTest = false) {
+  if (includeOwnerTest && id === config.ownerTestPackage.id) return config.ownerTestPackage;
   return config.packages.find(p => p.id === id);
+}
+function packagesFor(isOwner) {
+  return isOwner && PROVIDER !== 'test' ? [...config.packages, config.ownerTestPackage] : config.packages;
 }
 
 // Credit an order's tokens. Safe to call more than once: only the first call credits anything.
@@ -49,13 +54,13 @@ function completeOrder(orderId, providerRef) {
 
 // Returns { status: 'paid', balance } (test), or { status: 'redirect', url } (Stripe).
 // baseUrl is the site's address, for the pages Stripe sends people back to.
-async function startPurchase(user, packageId, baseUrl) {
+async function startPurchase(user, packageId, baseUrl, isOwner = false) {
   if (PROVIDER === 'off') {
     const err = new Error("Buying tokens isn't available yet.");
     err.status = 503;
     throw err;
   }
-  const pkg = packageById(packageId);
+  const pkg = packageById(packageId, isOwner);
   if (!pkg) {
     const err = new Error('Unknown token package.');
     err.status = 400;
@@ -147,4 +152,4 @@ function handleStripeEvent(event) {
   return { credited: false };
 }
 
-module.exports = { PROVIDER, startPurchase, completeOrder, packageById, verifyStripeSignature, handleStripeEvent };
+module.exports = { PROVIDER, startPurchase, completeOrder, packageById, packagesFor, verifyStripeSignature, handleStripeEvent };

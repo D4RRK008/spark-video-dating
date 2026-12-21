@@ -417,6 +417,13 @@
     $('key').onkeydown = e => { if (e.key === 'Enter') $('unlock').click(); };
     $('reload').onclick = () => load().catch(() => {});
     $('logout').onclick = () => lock();
+    // /admin.html#reports (etc.) opens that tab, e.g. from the app's account menu.
+    const startTab = location.hash.slice(1);
+    if (['ids', 'reports', 'photos', 'users'].includes(startTab)) {
+      tab = startTab;
+      document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+      document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hidden', x.id !== 'tab-' + tab));
+    }
     if (key) load().catch(() => {});
   </script>
 </body>

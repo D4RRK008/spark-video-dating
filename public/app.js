@@ -343,9 +343,11 @@ function openMenu(message) {
   callMode = null;
   leaveVideo();
   setBalance(me.tokens ?? 0);
-  $('tile-admin').classList.toggle('hidden', !me.isAdmin);
+  $('dd-admin').classList.toggle('hidden', !me.isAdmin);
   $('menu-name').textContent = me.name;
-  $('menu-account').textContent = (me.name || '?').trim().charAt(0).toUpperCase();
+  for (const id of ['menu-avatar', 'dd-avatar']) setAvatar($(id), me);
+  $('dd-name').textContent = me.name || '';
+  $('dd-email').textContent = me.email || '';
   const SEEKING_LABEL = { everyone: 'everyone', woman: 'women', man: 'men', nonbinary: 'nonbinary people' };
   $('tile-profile-sub').textContent = `${me.age} · looking for ${SEEKING_LABEL[me.seeking] || 'everyone'}`;
 
@@ -386,11 +388,33 @@ $('tile-profile').onclick = () => openProfile();
 $('tile-matches').onclick = () => openMatches();
 $('tile-likes').onclick = openLikes;
 $('tile-premium').onclick = openPremium;
-$('tile-safety').onclick = () => show('safety');
-$('tile-account').onclick = openAccount;
 $('tile-tokens').onclick = openTokens;
 $('menu-balance').onclick = openTokens;
-$('menu-account').onclick = openAccount;
+// Account dropdown (top right)
+function setAvatar(el, u) {
+  el.textContent = '';
+  el.style.backgroundImage = u.photo ? `url("${u.photo}")` : '';
+  el.classList.toggle('has-photo', !!u.photo);
+  if (!u.photo) el.textContent = (u.name || '?').trim().charAt(0).toUpperCase();
+}
+function toggleAcctMenu(open = $('acct-menu').classList.contains('hidden')) {
+  $('acct-menu').classList.toggle('hidden', !open);
+  $('menu-account').setAttribute('aria-expanded', String(open));
+}
+$('menu-account').onclick = e => { e.stopPropagation(); toggleAcctMenu(); };
+$('acct-menu').onclick = e => {
+  const go = e.target.closest('[data-go]')?.dataset.go;
+  if (!go && !e.target.closest('a, #dd-logout, #tile-install')) return e.stopPropagation(); // clicks on the header keep it open
+  toggleAcctMenu(false);
+  if (go === 'profile') openProfile();
+  else if (go === 'account') openAccount();
+  else if (go === 'tokens') openTokens();
+  else if (go === 'premium') openPremium();
+  else if (go === 'safety') show('safety');
+};
+$('dd-logout').onclick = () => $('logout').click();
+document.addEventListener('click', e => { if (!e.target.closest('.acct-wrap')) toggleAcctMenu(false); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') toggleAcctMenu(false); });
 $('profile-back').onclick = () => (me.profileComplete ? openMenu() : null);
 document.querySelectorAll('.to-menu').forEach(b => (b.onclick = () => openMenu()));
 

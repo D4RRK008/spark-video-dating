@@ -105,53 +105,61 @@
         <div class="logo">CamHookup<span>18+</span></div>
         <div class="head-right">
           <button id="menu-balance" class="balance-chip" type="button" aria-label="Tokens">🪙 <span class="bal">0</span></button>
-          <button id="menu-account" class="avatar" type="button" aria-label="Account"></button>
+          <div class="acct-wrap">
+            <button id="menu-account" class="acct-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Account menu"><span id="menu-avatar" class="avatar sm"></span><svg class="ic dd-chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+            <div id="acct-menu" class="dropdown hidden" role="menu">
+              <div class="dd-head"><span id="dd-avatar" class="avatar"></span><span class="dd-who"><strong id="dd-name"></strong><span id="dd-email" class="muted small"></span></span></div>
+              <button type="button" role="menuitem" data-go="profile">Edit profile</button>
+              <button type="button" role="menuitem" data-go="account">Account &amp; notifications</button>
+              <button type="button" role="menuitem" data-go="tokens">Tokens &amp; purchases</button>
+              <button type="button" role="menuitem" data-go="premium">Premium</button>
+              <button type="button" role="menuitem" data-go="safety">Safety</button>
+              <button type="button" role="menuitem" id="tile-install" class="hidden">Install the app</button>
+              <div id="dd-admin" class="dd-section hidden">
+                <div class="dd-label">Admin</div>
+                <a role="menuitem" href="/admin.html#ids">ID checks</a>
+                <a role="menuitem" href="/admin.html#reports">Reports</a>
+                <a role="menuitem" href="/admin.html#photos">Photo reviews</a>
+                <a role="menuitem" href="/admin.html#users">Users &amp; tokens</a>
+              </div>
+              <button type="button" role="menuitem" id="dd-logout" class="dd-danger">Log out</button>
+              <nav class="dd-legal"><a href="/terms" target="_blank">Terms</a><a href="/privacy" target="_blank">Privacy</a><a href="/refunds" target="_blank">Refunds</a><a href="/contact" target="_blank">Contact</a></nav>
+            </div>
+          </div>
         </div>
       </header>
-      <h1 class="hello">Hi, <span id="menu-name"></span></h1>
       <p id="menu-msg" class="menu-msg hidden"></p>
       <div id="push-banner" class="push-banner hidden">
         <span>🔔 Get notified about new matches, messages and calls.</span>
         <div class="row"><button id="push-banner-on" class="primary small-btn" type="button">Turn on</button><button id="push-banner-x" class="ghost small-btn" type="button">Not now</button></div>
       </div>
 
-      <div class="hero">
-        <div class="hero-top">
-          <span class="hero-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></span>
-          <div><h2>Video dating</h2><p class="online"><span class="dot"></span><span id="online-count">…</span></p></div>
+      <div class="stage">
+        <div class="hero">
+          <div class="hero-glow" aria-hidden="true"></div>
+          <div class="hero-badge"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></div>
+          <div class="hero-body">
+            <p class="online"><span class="dot"></span><span id="online-count">…</span></p>
+            <h2>Hi, <span id="menu-name"></span></h2>
+            <p class="hero-text">Meet someone new, face to face. Your camera stays off until you choose to show it.</p>
+          </div>
         </div>
-        <button id="start-btn" class="primary big">Start video dating</button>
+        <div class="actions">
+          <button class="round sm" id="tile-tokens" type="button" aria-label="Tokens"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.2c0-1 1.1-1.7 2.5-1.7s2.5.6 2.5 1.6c0 2.3-5 1.3-5 3.6 0 1 1.1 1.8 2.5 1.8s2.5-.7 2.5-1.7"/></svg></button>
+          <button class="round lg" id="start-btn" type="button" aria-label="Start video dating"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></button>
+          <button class="round sm" id="tile-premium" type="button" aria-label="Premium"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg><span class="hidden" id="tile-premium-sub"></span></button>
+        </div>
+        <p class="actions-label">Start video dating</p>
         <p id="start-note" class="muted small"></p>
       </div>
-
-      <div class="quick">
-        <button class="quick-item" id="tile-matches" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span class="tile-title">Messages</span><span id="unread-badge" class="count-badge hidden"></span><span class="tile-sub hidden" id="tile-matches-sub"></span></button>
-        <button class="quick-item" id="tile-likes" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span class="tile-title">Likes</span><span id="likes-badge" class="count-badge hidden"></span><span class="tile-sub hidden" id="tile-likes-sub"></span></button>
-        <button class="quick-item" id="tile-tokens" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.2c0-1 1.1-1.7 2.5-1.7s2.5.6 2.5 1.6c0 2.3-5 1.3-5 3.6 0 1 1.1 1.8 2.5 1.8s2.5-.7 2.5-1.7"/></svg><span class="tile-title">Tokens</span><span class="tile-sub hidden" id="tile-tokens-sub"></span></button>
-      </div>
-
-      <div class="menu-list">
-        <button class="row-item" id="tile-profile" type="button">
-          <span class="row-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg></span><span class="row-text"><span class="tile-title">Profile</span><span class="tile-sub" id="tile-profile-sub"></span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-        <button class="row-item" id="tile-premium" type="button">
-          <span class="row-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg></span><span class="row-text"><span class="tile-title">Premium</span><span class="tile-sub" id="tile-premium-sub"></span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-        <button class="row-item" id="tile-safety" type="button">
-          <span class="row-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6z"/></svg></span><span class="row-text"><span class="tile-title">Safety</span><span class="tile-sub">Rules, tips and reporting</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-        <button class="row-item" id="tile-account" type="button">
-          <span class="row-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></span><span class="row-text"><span class="tile-title">Account</span><span class="tile-sub">Notifications, log out, delete</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-        <button class="row-item hidden" id="tile-install" type="button">
-          <span class="row-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg></span><span class="row-text"><span class="tile-title">Install the app</span><span class="tile-sub">Add CamHookup to your home screen</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </button>
-        <a class="row-item hidden" id="tile-admin" href="/admin.html">
-          <span class="row-ic"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg></span><span class="row-text"><span class="tile-title">Moderation</span><span class="tile-sub">ID checks, reports, photos, users</span></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
-        </a>
-      </div>
-      <nav class="legal-links"><a href="/terms" target="_blank">Terms</a><a href="/privacy" target="_blank">Privacy</a><a href="/refunds" target="_blank">Refunds</a><a href="/contact" target="_blank">Contact</a></nav>
     </div>
+
+    <nav class="tabbar-app" aria-label="Main">
+      <button class="tab-btn active" type="button" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
+      <button class="tab-btn" id="tile-likes" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Likes</span><span id="likes-badge" class="count-badge hidden"></span><span class="hidden" id="tile-likes-sub"></span></button>
+      <button class="tab-btn" id="tile-matches" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Messages</span><span id="unread-badge" class="count-badge hidden"></span><span class="hidden" id="tile-matches-sub"></span></button>
+      <button class="tab-btn" id="tile-profile" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Profile</span><span class="hidden" id="tile-profile-sub"></span></button>
+    </nav>
   </section>
 
   <!-- Category picker -->

@@ -187,6 +187,25 @@ a.tile { text-decoration: none; color: inherit; }
 
 /* tokens */
 .head-right { display: flex; align-items: center; gap: 10px; }
+.acct-wrap { position: relative; }
+.acct-btn { display: flex; align-items: center; gap: 4px; padding: 3px 8px 3px 3px; border-radius: 999px; background: #2a2131; color: var(--muted); }
+.acct-btn[aria-expanded="true"] { background: #3a2c44; color: var(--text); }
+.dd-chev { width: 16px; height: 16px; }
+.avatar { background-size: cover; background-position: center; }
+.avatar.sm { width: 34px; height: 34px; font-size: 15px; display: grid; place-items: center; }
+.dropdown { position: absolute; right: 0; top: calc(100% + 8px); z-index: 50; width: 260px; max-width: calc(100vw - 32px);
+  display: flex; flex-direction: column; padding: 6px; border-radius: 16px; background: #1f1825; border: 1px solid var(--line);
+  box-shadow: 0 16px 40px rgba(0,0,0,.5); }
+.dropdown > button, .dropdown a { display: block; width: 100%; text-align: left; padding: 11px 12px; border-radius: 10px; background: none;
+  color: var(--text); font-weight: 500; font-size: 15px; text-decoration: none; }
+.dropdown > button:hover, .dropdown a:hover { background: rgba(255,255,255,.06); }
+.dd-head { display: flex; align-items: center; gap: 10px; padding: 8px 10px 12px; margin-bottom: 4px; border-bottom: 1px solid var(--line); }
+.dd-head .avatar { width: 38px; height: 38px; flex: none; display: grid; place-items: center; font-size: 16px; }
+.dd-who { display: flex; flex-direction: column; min-width: 0; }
+.dd-who span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dd-section { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--line); }
+.dd-label { padding: 8px 12px 4px; font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.dd-danger { margin-top: 4px; border-top: 1px solid var(--line) !important; border-radius: 0 0 10px 10px !important; color: #ff7b7b !important; }
 .balance-chip { padding: 8px 12px; border-radius: 999px; background: #2a2131; font-weight: 700; color: #ffd166; }
 .balance-chip.static { padding: 4px 10px; font-size: 14px; }
 .balance-big { font-size: 32px; font-weight: 800; color: #ffd166; }
@@ -362,3 +381,46 @@ body.legal-body { display: block; overflow: auto; height: auto; min-height: 100%
 .legal-card p { margin: 4px 0; }
 .legal-email { font-size: 20px; font-weight: 600; word-break: break-all; }
 .legal .legal-links { margin-top: 40px; border-top: 1px solid rgba(255,255,255,.1); padding-top: 18px; }
+
+/* ---- Main menu: card + round actions + bottom tab bar ---- */
+#menu { flex-direction: column; justify-content: flex-start; align-items: center; padding: 16px 16px calc(84px + env(safe-area-inset-bottom)); }
+#menu .menu-wrap { max-width: 480px; flex: 1; }
+.stage { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0; }
+#menu .hero { position: relative; width: 100%; flex: 1; min-height: 340px; max-height: 560px; padding: 0; overflow: hidden;
+  border-radius: 24px; border: 1px solid rgba(255,255,255,.08); justify-content: flex-end;
+  background: radial-gradient(120% 80% at 80% 0%, #ff4f7b 0%, transparent 55%), radial-gradient(90% 70% at 0% 30%, #8a2be2 0%, transparent 60%),
+    radial-gradient(100% 80% at 60% 100%, #ff8a5c 0%, transparent 60%), #2a1530;
+  box-shadow: 0 20px 50px rgba(0,0,0,.45); }
+.hero-glow { position: absolute; inset: 0; background: linear-gradient(to bottom, transparent 35%, rgba(10,6,14,.85) 100%); }
+.hero-badge { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -75%); display: grid; place-items: center;
+  width: 96px; height: 96px; border-radius: 50%; background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.25);
+  backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); color: #fff; }
+.hero-badge .ic { width: 44px; height: 44px; stroke-width: 1.5; }
+.hero-body { position: relative; padding: 22px 22px 50px; }
+#menu .hero h2 { font-size: 30px; margin: 6px 0 6px; color: #fff; }
+.hero-text { margin: 0; color: rgba(255,255,255,.8); font-size: 15px; line-height: 1.45; }
+#menu .online { color: rgba(255,255,255,.85); }
+.actions { display: flex; align-items: center; justify-content: center; gap: 22px; margin-top: -30px; position: relative; z-index: 2; }
+.round { display: grid; place-items: center; padding: 0; border-radius: 50%; background: #1f1825; border: 1px solid var(--line);
+  box-shadow: 0 8px 20px rgba(0,0,0,.45); transition: transform .12s ease; }
+.round:active { transform: scale(.92); }
+.round.sm { width: 54px; height: 54px; color: #ffd166; }
+.round.sm#tile-premium { color: #c58bff; }
+.round.sm .ic { width: 24px; height: 24px; }
+.round.lg { width: 76px; height: 76px; background: linear-gradient(135deg, var(--accent), var(--accent2)); border: 0; color: #fff;
+  box-shadow: 0 10px 28px rgba(255,79,123,.5); }
+.round.lg .ic { width: 34px; height: 34px; }
+.round.lg:disabled { opacity: .45; box-shadow: none; }
+.actions-label { margin: 10px 0 0; font-size: 13px; font-weight: 600; color: var(--muted); }
+#menu #start-note { text-align: center; margin: 6px 0 0; }
+.tabbar-app { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; display: flex; justify-content: center;
+  padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: rgba(18,13,22,.92); border-top: 1px solid var(--line);
+  backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.tab-btn { position: relative; flex: 0 1 120px; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px 4px;
+  background: none; border: 0; color: var(--muted); font-size: 11px; font-weight: 600; }
+.tab-btn .ic { width: 24px; height: 24px; }
+.tab-btn.active { color: var(--accent); }
+.tab-btn .count-badge { position: absolute; top: 0; left: calc(50% + 6px); margin: 0; min-width: 18px; height: 18px; font-size: 11px; }
+.dd-legal { display: flex; flex-wrap: wrap; gap: 4px 12px; padding: 10px 12px 4px; }
+.dropdown .dd-legal a { display: inline; width: auto; padding: 0; font-size: 12px; color: var(--muted); font-weight: 400; }
+@media (max-height: 700px) { #menu .hero { min-height: 280px; } .hero-badge { width: 76px; height: 76px; } }

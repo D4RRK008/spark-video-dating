@@ -136,20 +136,25 @@
 
       <div class="stage">
         <div class="hero">
+          <video id="home-cam" autoplay playsinline muted></video>
           <div class="hero-glow" aria-hidden="true"></div>
-          <div class="hero-badge"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></div>
+          <button id="home-cat" class="home-cat" type="button" aria-label="Change category"><span id="home-cat-name">💬 Just chatting</span> <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+          <span class="live-pill"><span class="rec"></span>Only you see this</span>
+          <button id="cam-on-btn" class="hero-badge" type="button" aria-label="Turn on camera"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg><span>Turn on camera</span></button>
           <div class="hero-body">
             <p class="online"><span class="dot"></span><span id="online-count">…</span></p>
             <h2>Hi, <span id="menu-name"></span></h2>
-            <p class="hero-text">Meet someone new, face to face. Your camera stays off until you choose to show it.</p>
+            <p class="hero-text when-off">Turn on your camera, then tap Start matching to meet someone new at random.</p>
+            <p class="hero-text when-live">Looking good! Your camera stays hidden from matches until you choose to show it.</p>
+            <p id="cam-off-msg" class="hero-text cam-err"></p>
           </div>
         </div>
         <div class="actions">
           <button class="round sm" id="tile-tokens" type="button" aria-label="Tokens"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10.2c0-1 1.1-1.7 2.5-1.7s2.5.6 2.5 1.6c0 2.3-5 1.3-5 3.6 0 1 1.1 1.8 2.5 1.8s2.5-.7 2.5-1.7"/></svg></button>
-          <button class="round lg" id="start-btn" type="button" aria-label="Start video dating"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></button>
+          <button class="round lg" id="start-btn" type="button" aria-label="Start matching"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3z"/></svg></button>
           <button class="round sm" id="tile-premium" type="button" aria-label="Premium"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg><span class="hidden" id="tile-premium-sub"></span></button>
         </div>
-        <p class="actions-label">Start video dating</p>
+        <p class="actions-label">Start matching</p>
         <p id="start-note" class="muted small"></p>
       </div>
     </div>

@@ -33,8 +33,11 @@ let pendingIncoming = null;   // { callId, from } shown in the incoming-call dia
 fetch('/api/options').then(r => r.json()).then(o => { options = o; }).catch(() => {});
 
 // ---- Utilities ---------------------------------------------------------------
+// Screens that use the camera. Going anywhere else turns the home preview off.
+const CAMERA_SCREENS = new Set(['menu', 'chat', 'agecheck', 'idcheck', 'categories']);
 function show(screen) {
   document.querySelectorAll('.screen').forEach(s => s.classList.toggle('active', s.id === screen));
+  if (!CAMERA_SCREENS.has(screen)) stopPreview();
 }
 
 function toast(text) {
@@ -371,6 +374,8 @@ function openMenu(message) {
   show('menu');
   refreshMenu();
   refreshBadges();
+  loadHomeCategory();
+  startPreview();
 }
 
 async function refreshMenu() {
@@ -383,7 +388,58 @@ async function refreshMenu() {
   }
 }
 
-$('start-btn').onclick = openCategories;
+$('start-btn').onclick = startMatching;
+$('home-cat').onclick = openCategories;
+$('cam-on-btn').onclick = () => startPreview(true);
+
+// ---- Home: live camera preview + Start matching ---------------------------------------
+async function ensureCamera() {
+  if (!localStream) localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
+  $('local').srcObject = localStream;
+  return localStream;
+}
+async function cameraPermission() {
+  try { return (await navigator.permissions.query({ name: 'camera' })).state; } catch { return 'prompt'; }
+}
+function showPreview(on, message = '') {
+  $('menu').classList.toggle('cam-live', on);
+  $('cam-off-msg').textContent = message;
+}
+// ask = true when the person tapped "Turn on camera"; otherwise only start if they already allowed it.
+async function startPreview(ask = false) {
+  if (!$('menu').classList.contains('active')) return;
+  if (!ask && (await cameraPermission()) !== 'granted') return showPreview(false);
+  try { await ensureCamera(); } catch {
+    return showPreview(false, 'Your camera is blocked. Allow camera and microphone access in your browser settings.');
+  }
+  if (!$('menu').classList.contains('active')) return stopPreview(); // they left while the camera was starting
+  localStream.getVideoTracks().forEach(t => (t.enabled = true));
+  $('home-cam').srcObject = localStream;
+  showPreview(true);
+}
+function stopPreview() {
+  $('home-cam').srcObject = null;
+  $('menu').classList.remove('cam-live');
+  if (localStream && !socket) { localStream.getTracks().forEach(t => t.stop()); localStream = null; }
+}
+let homeCategories = null;
+async function loadHomeCategory() {
+  try { homeCategories = await api('GET', '/api/categories'); } catch { return; }
+  const c = homeCategory();
+  if (c) $('home-cat-name').textContent = `${c.icon} ${c.name}`;
+}
+function homeCategory() {
+  const saved = localStorage.getItem('spark-category');
+  return homeCategories?.find(c => c.id === saved) || homeCategories?.find(c => !c.explicit) || homeCategories?.[0];
+}
+// Random matching in the last-used category (Just chatting by default). Explicit ones still ask for consent.
+async function startMatching() {
+  callMode = null;
+  if (!homeCategories) await loadHomeCategory();
+  const c = homeCategory();
+  if (!c) return toast('Could not connect. Please try again.');
+  pickCategory(c);
+}
 $('tile-profile').onclick = () => openProfile();
 $('tile-matches').onclick = () => openMatches();
 $('tile-likes').onclick = openLikes;
@@ -925,13 +981,8 @@ async function startDating() {
   if (!category && !callMode) return openCategories();
   try { me = await api('GET', '/api/me'); } catch (ex) { if (ex.status === 401) { setMode('login'); return show('auth'); } }
   if (me.status !== 'active') return openMenu('Your account is suspended while our team reviews reports.');
-  if (!localStream) {
-    try {
-      localStream = await navigator.mediaDevices.getUserMedia({ video: { width: 1280, height: 720 }, audio: true });
-    } catch {
-      return openMenu('Camera and microphone access is needed for video dating. Allow it in your browser settings and try again.');
-    }
-    $('local').srcObject = localStream;
+  try { await ensureCamera(); } catch {
+    return openMenu('Camera and microphone access is needed for video dating. Allow it in your browser settings and try again.');
   }
   if (['none', 'pending', 'rejected'].includes(me.idCheck)) return openIdCheck();
   if (me.ageCheck === 'passed' || me.ageCheck === 'not-required') startVideo();

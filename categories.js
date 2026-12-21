@@ -83,6 +83,13 @@ module.exports = [
     explicit: true,
   },
   {
+    id: 'milf',
+    icon: '💋',
+    name: 'MILF',
+    description: 'Confident moms and mature women, and the people who love them.',
+    explicit: true,
+  },
+  {
     id: 'trans',
     icon: '⚧️',
     name: 'Trans & admirers',

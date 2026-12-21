@@ -891,7 +891,13 @@ async function openCategories() {
   let cats;
   try { cats = await api('GET', '/api/categories'); } catch { list.innerHTML = '<p class="error">Could not load categories.</p>'; return; }
   list.innerHTML = '';
+  let group = null;
   for (const c of cats) {
+    if (c.group && c.group !== group) {
+      group = c.group;
+      const h = document.createElement('h3'); h.className = 'cat-group'; h.textContent = group;
+      list.appendChild(h);
+    }
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'cat-card' + (c.explicit ? ' explicit' : '');

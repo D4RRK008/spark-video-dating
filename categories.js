@@ -3,10 +3,15 @@
 // Edit this list to rename, add or remove categories. `id` is stored in reports, so keep it stable.
 // explicit: true  -> nudity and sexual content are allowed. People must confirm they want this before
 //                    joining. Set EXPLICIT_CATEGORIES=off to hide every explicit category.
+// group: the heading it's listed under in the picker.
 // explicit: false -> clothes stay on. "Nudity in a no-nudity category" is a report reason there.
+// Never add categories for minors or age-play, incest or step-family roleplay, non-consent, bestiality,
+// intoxicated or sleeping partners, blood, scat or extreme violence. They're illegal in places and banned by
+// card networks and adult payment processors (CCBill, Segpay), and are against the Terms.
 module.exports = [
   {
     id: 'chat',
+    group: 'Chat',
     icon: '💬',
     name: 'Just chatting',
     description: 'Get to know each other. Clothes stay on.',
@@ -14,6 +19,7 @@ module.exports = [
   },
   {
     id: 'flirty',
+    group: 'Chat',
     icon: '😏',
     name: 'Flirty',
     description: 'Playful and suggestive, but no nudity.',
@@ -21,6 +27,7 @@ module.exports = [
   },
   {
     id: 'spicy',
+    group: 'Anything goes',
     icon: '🔥',
     name: 'Spicy',
     description: 'Nudity and sexual content allowed between consenting adults.',
@@ -28,6 +35,7 @@ module.exports = [
   },
   {
     id: 'kink',
+    group: 'Anything goes',
     icon: '⛓️',
     name: 'Kink-friendly',
     description: 'Open about kinks and fetishes. Talk about limits first.',
@@ -35,6 +43,7 @@ module.exports = [
   },
   {
     id: 'curvy',
+    group: 'Bodies',
     icon: '💃',
     name: 'BBW & curvy',
     description: 'Big, beautiful and curvy bodies, and the people who love them.',
@@ -42,6 +51,7 @@ module.exports = [
   },
   {
     id: 'chubby',
+    group: 'Bodies',
     icon: '🧸',
     name: 'Chubby',
     description: 'Chubby guys and girls, and their admirers.',
@@ -49,6 +59,7 @@ module.exports = [
   },
   {
     id: 'slim',
+    group: 'Bodies',
     icon: '🌿',
     name: 'Slim & skinny',
     description: 'Slim and skinny bodies, and the people into them.',
@@ -56,6 +67,7 @@ module.exports = [
   },
   {
     id: 'muscle',
+    group: 'Bodies',
     icon: '💪',
     name: 'Muscle & fit',
     description: 'Gym bodies, muscles and athletes.',
@@ -63,6 +75,7 @@ module.exports = [
   },
   {
     id: 'bigcock',
+    group: 'Bodies',
     icon: '🍆',
     name: 'Big cock',
     description: 'Well-endowed guys, and the people who want to see them.',
@@ -70,6 +83,7 @@ module.exports = [
   },
   {
     id: 'smallcock',
+    group: 'Bodies',
     icon: '🤏',
     name: 'Small cock',
     description: 'Small and proud, and the people who are into it.',
@@ -77,6 +91,7 @@ module.exports = [
   },
   {
     id: 'hairypussy',
+    group: 'Bodies',
     icon: '🌺',
     name: 'Hairy pussy',
     description: 'Natural and hairy, and the people who love it.',
@@ -84,6 +99,7 @@ module.exports = [
   },
   {
     id: 'shavedpussy',
+    group: 'Bodies',
     icon: '🪒',
     name: 'Shaved pussy',
     description: 'Smooth and shaved, and the people into it.',
@@ -91,6 +107,7 @@ module.exports = [
   },
   {
     id: 'hairycock',
+    group: 'Bodies',
     icon: '🌲',
     name: 'Hairy cock',
     description: 'Natural and hairy guys, and their admirers.',
@@ -98,6 +115,7 @@ module.exports = [
   },
   {
     id: 'shavedcock',
+    group: 'Bodies',
     icon: '✨',
     name: 'Shaved cock',
     description: 'Smooth and shaved guys, and their admirers.',
@@ -105,6 +123,7 @@ module.exports = [
   },
   {
     id: 'bigboobs',
+    group: 'Bodies',
     icon: '🍈',
     name: 'Big boobs',
     description: 'Big, natural or not, and the people who love them.',
@@ -112,6 +131,7 @@ module.exports = [
   },
   {
     id: 'smallboobs',
+    group: 'Bodies',
     icon: '🍒',
     name: 'Small boobs',
     description: 'Small and perky, and the people into them.',
@@ -119,6 +139,7 @@ module.exports = [
   },
   {
     id: 'bigbooty',
+    group: 'Bodies',
     icon: '🍑',
     name: 'Big booty',
     description: 'Big butts and the people who can’t look away.',
@@ -126,6 +147,7 @@ module.exports = [
   },
   {
     id: 'bears',
+    group: 'Bodies',
     icon: '🐻',
     name: 'Hairy men & bears',
     description: 'Hairy, bearded and burly guys, and their fans.',
@@ -133,6 +155,7 @@ module.exports = [
   },
   {
     id: 'inked',
+    group: 'Bodies',
     icon: '🖋️',
     name: 'Tattoos & piercings',
     description: 'Inked and pierced bodies on show.',
@@ -140,6 +163,7 @@ module.exports = [
   },
   {
     id: 'mature',
+    group: 'Who',
     icon: '🍷',
     name: 'Mature 40+',
     description: 'Experienced adults over 40, and their admirers.',
@@ -147,6 +171,7 @@ module.exports = [
   },
   {
     id: 'milf',
+    group: 'Who',
     icon: '💋',
     name: 'MILF',
     description: 'Confident moms and mature women, and the people who love them.',
@@ -154,6 +179,7 @@ module.exports = [
   },
   {
     id: 'trans',
+    group: 'Who',
     icon: '⚧️',
     name: 'Trans & admirers',
     description: 'Trans and nonbinary people, and the people who love them.',
@@ -161,6 +187,7 @@ module.exports = [
   },
   {
     id: 'couples',
+    group: 'Who',
     icon: '👫',
     name: 'Couples',
     description: 'Couples on cam together, for singles or other couples.',
@@ -168,9 +195,138 @@ module.exports = [
   },
   {
     id: 'feet',
+    group: 'Kinks & fetishes',
     icon: '🦶',
     name: 'Feet',
     description: 'Foot fans and people happy to show off.',
+    explicit: true,
+  },
+  {
+    id: 'bdsm',
+    group: 'Kinks & fetishes',
+    icon: '🖤',
+    name: 'BDSM & bondage',
+    description: 'Ropes, cuffs, restraints and power play. Agree on limits first.',
+    explicit: true,
+  },
+  {
+    id: 'domsub',
+    group: 'Kinks & fetishes',
+    icon: '🔗',
+    name: 'Dom & sub',
+    description: 'Giving and taking orders. Agree on limits first.',
+    explicit: true,
+  },
+  {
+    id: 'femdom',
+    group: 'Kinks & fetishes',
+    icon: '👠',
+    name: 'Femdom',
+    description: 'Women in charge, and the people who obey.',
+    explicit: true,
+  },
+  {
+    id: 'spanking',
+    group: 'Kinks & fetishes',
+    icon: '✋',
+    name: 'Spanking & impact',
+    description: 'Spanking, paddles and impact play.',
+    explicit: true,
+  },
+  {
+    id: 'latex',
+    group: 'Kinks & fetishes',
+    icon: '🧤',
+    name: 'Latex & leather',
+    description: 'Latex, leather, lingerie and fetish outfits.',
+    explicit: true,
+  },
+  {
+    id: 'sph',
+    group: 'Kinks & fetishes',
+    icon: '🔍',
+    name: 'SPH & humiliation',
+    description: 'Consensual humiliation and degradation play. Agree on limits first.',
+    explicit: true,
+  },
+  {
+    id: 'cuck',
+    group: 'Kinks & fetishes',
+    icon: '💍',
+    name: 'Cuckold & hotwife',
+    description: 'Cuckold, hotwife and sharing fantasies.',
+    explicit: true,
+  },
+  {
+    id: 'pegging',
+    group: 'Kinks & fetishes',
+    icon: '⚡',
+    name: 'Pegging',
+    description: 'Strap-ons and pegging.',
+    explicit: true,
+  },
+  {
+    id: 'exhib',
+    group: 'Kinks & fetishes',
+    icon: '👀',
+    name: 'Exhibitionists & voyeurs',
+    description: 'Show off, or watch someone who loves an audience.',
+    explicit: true,
+  },
+  {
+    id: 'roleplay',
+    group: 'Kinks & fetishes',
+    icon: '🎭',
+    name: 'Roleplay',
+    description: 'Fantasy scenes between adult characters. No age, family or non-consent scenes.',
+    explicit: true,
+  },
+  {
+    id: 'toys',
+    group: 'Shows & play',
+    icon: '🪄',
+    name: 'Toys & dildos',
+    description: 'Vibrators, dildos and toy shows.',
+    explicit: true,
+  },
+  {
+    id: 'anal',
+    group: 'Shows & play',
+    icon: '🎯',
+    name: 'Anal',
+    description: 'Anal play and toys.',
+    explicit: true,
+  },
+  {
+    id: 'squirt',
+    group: 'Shows & play',
+    icon: '💦',
+    name: 'Squirting',
+    description: 'Squirters and the people who love watching.',
+    explicit: true,
+  },
+  {
+    id: 'joi',
+    group: 'Shows & play',
+    icon: '🗣️',
+    name: 'JOI & edging',
+    description: 'Jerk-off instructions, edging and orgasm control.',
+    explicit: true,
+  },
+  {
+    id: 'cumshow',
+    group: 'Shows & play',
+    icon: '🥛',
+    name: 'Cum shows',
+    description: 'Finish on cam, together or for each other.',
+    explicit: true,
+  },
+  {
+    id: 'mutual',
+    group: 'Shows & play',
+    icon: '🤝',
+    name: 'Mutual masturbation',
+    description: 'Get off together, side by side on cam.',
     explicit: true,
   },
 ];

@@ -28,7 +28,9 @@ const SUSPEND_AFTER_UNDERAGE_REPORTS = 2;
 
 // ---- Categories ----------------------------------------------------------------
 const EXPLICIT_ON = process.env.EXPLICIT_CATEGORIES !== 'off';
-const CATEGORIES = ALL_CATEGORIES.filter(c => EXPLICIT_ON || !c.explicit);
+const GROUP_ORDER = [...new Set(ALL_CATEGORIES.map(c => c.group))];
+const CATEGORIES = ALL_CATEGORIES.filter(c => EXPLICIT_ON || !c.explicit)
+  .sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)); // stable: keeps file order inside a group
 const categoryById = id => CATEGORIES.find(c => c.id === id);
 
 // ---- AI face age check (AGE_CHECK=off to disable) ----------------------------

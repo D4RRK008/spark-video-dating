@@ -458,3 +458,6 @@ button.hero-badge:hover { background: rgba(255,255,255,.22); }
 .partner-card.anon .p-top, .partner-card.anon #p-interests, .partner-card.anon #p-bio { display: none; }
 .partner-card.anon { padding: 6px 8px; }
 .partner-card.anon #p-cam { margin: 0; }
+
+.cat-group { grid-column: 1 / -1; margin: 10px 2px 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
+.cat-group:first-child { margin-top: 0; }

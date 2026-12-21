@@ -108,6 +108,7 @@ const pages = {
       <li>harass, threaten, or post hateful content; impersonate anyone; or use someone else's photos;</li>
       <li>ask for or offer money, payment outside CamHookup, or paid sexual services; promote other sites; or spam;</li>
       <li>anything illegal, including content involving violence, non-consent, or anyone who hasn't agreed to appear;</li>
+      <li>sexual content or roleplay involving minors or age-play, incest or step-family scenes, non-consent, animals, anyone drunk, drugged or asleep, blood, scat or extreme violence, in any category;</li>
       <li>attack, scrape, or interfere with the service, or try to get around bans, blocks, age or ID checks.</li>
     </ul>
 

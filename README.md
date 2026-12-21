@@ -1,4 +1,4 @@
-# QuickFlirt — 18+ live video dating (prototype)
+# CamHookup — 18+ live video dating (prototype)
 
 Random cam-to-cam speed dating for adults. Users are matched by gender preference and age range,
 video and audio go peer-to-peer over WebRTC, and the Node server handles only matchmaking and signaling.
@@ -42,7 +42,7 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - Moderators can give or end Premium from the Users tab.
 
 ## Install as an app, and notifications
-- QuickFlirt is a Progressive Web App: Android and desktop Chrome show **Install the app** in the menu; on iPhone
+- CamHookup is a Progressive Web App: Android and desktop Chrome show **Install the app** in the menu; on iPhone
   the same tile explains Safari's **Share → Add to Home Screen**.
 - **Notifications** (Account → Notifications, or the banner on the menu): new messages, matches and incoming or missed
   calls. They never include message text. On iPhone they need iOS 16.4+ and the app installed to the Home Screen.
@@ -139,7 +139,7 @@ they upload a photo of the ID and take a live selfie, and a moderator approves i
   Onfido) can replace the upload step; it would set the same `id_check = 'verified'` result.
 
 ## AI face age check
-Before their first video date, each person takes a live selfie. QuickFlirt's own server estimates their age from it
+Before their first video date, each person takes a live selfie. CamHookup's own server estimates their age from it
 (the open-source [Human](https://github.com/vladmandic/human) library on TensorFlow.js; no third party sees the photo).
 
 - Estimated **25 or older** (`AGE_CHECK_PASS_AT`) and no spoofing signals: passes automatically.
@@ -163,7 +163,7 @@ a strong first filter, not legal age verification. Some places require ID-based 
 and the account screen; the sign-up checkbox links to the Terms and Privacy Policy. They read these Render settings, so
 nothing personal is in the code:
 - `SUPPORT_EMAIL`: the public contact address (until it's set, the Contact page points people to the Report button).
-- `BUSINESS_NAME`: the legal name of whoever runs the site (default QuickFlirt).
+- `BUSINESS_NAME`: the legal name of whoever runs the site (default CamHookup).
 - `BUSINESS_JURISDICTION`: the governing law, e.g. `the State of Texas, USA`.
 
 They describe how the app actually works, but they are templates, not legal advice: have a lawyer review them.

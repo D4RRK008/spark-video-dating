@@ -333,6 +333,7 @@ button.gift:hover:not(:disabled) { border-color: #ffd166; transform: translateY(
 .legal-links a { color: var(--muted, #a99bb3); text-decoration: none; }
 .legal-links a:hover { color: inherit; text-decoration: underline; }
 .check a { color: inherit; text-decoration: underline; }
+label.check input { flex: none; }
 body.legal-body { display: block; overflow: auto; height: auto; min-height: 100%; }
 .legal { max-width: 760px; margin: 0 auto; padding: 20px 20px 48px; line-height: 1.6; }
 .legal-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 24px; flex-wrap: wrap; }

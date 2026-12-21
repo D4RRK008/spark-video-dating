@@ -1,4 +1,4 @@
-// QuickFlirt — 18+ cam-to-cam dating
+// CamHookup — 18+ cam-to-cam dating
 // Accounts + matchmaking + WebRTC signaling. Video/audio flows peer-to-peer.
 process.removeAllListeners('warning'); // hide node:sqlite "experimental" notice
 const express = require('express');
@@ -225,7 +225,7 @@ app.post('/api/signup', (req, res) => {
   const dob = clean(req.body.dob, 10);
   const age = ageFromDob(dob);
 
-  if (age < MIN_AGE || age > 120) return res.status(400).json({ error: 'You must be 18 or older to use QuickFlirt.' });
+  if (age < MIN_AGE || age > 120) return res.status(400).json({ error: 'You must be 18 or older to use CamHookup.' });
   if (!req.body.agreed) return res.status(400).json({ error: 'You must accept the community rules and the Terms of Service.' });
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Please enter a valid email.' });
   if (password.length < 8 || password.length > 200) return res.status(400).json({ error: 'Password must be at least 8 characters.' });
@@ -477,7 +477,7 @@ app.post('/api/push/unsubscribe', requireAuth, (req, res) => {
   res.json({ ok: true });
 });
 app.post('/api/push/test', requireAuth, async (req, res) => {
-  await push.send(req.user.id, { title: 'QuickFlirt', body: 'Notifications are working ✓', url: '/', tag: 'test' });
+  await push.send(req.user.id, { title: 'CamHookup', body: 'Notifications are working ✓', url: '/', tag: 'test' });
   res.json({ ok: true });
 });
 
@@ -876,7 +876,7 @@ app.post('/admin/id-checks/:id', requireAdmin, (req, res) => {
       q.setIdCheck.run('rejected', uid);
       if (decision === 'underage') { q.setStatus.run('banned', uid); q.setAgeCheck.run('failed', uid); }
     });
-    kickUser(uid, decision === 'underage' ? 'QuickFlirt is for adults only.' : 'Your ID check was not approved.');
+    kickUser(uid, decision === 'underage' ? 'CamHookup is for adults only.' : 'Your ID check was not approved.');
     if (decision === 'underage') dropInbox(uid);
   } else {
     return res.status(400).json({ error: 'decision must be approve, retry, reject or underage' });
@@ -905,7 +905,7 @@ app.post('/admin/age-checks/:id', requireAdmin, (req, res) => {
   if (!q.userById.get(id)) return res.sendStatus(404);
   if (decision === 'pass') q.setAgeCheck.run('passed', id);
   else if (decision === 'retry') { q.setAgeCheck.run('none', id); q.logAgeCheck.run(id, 'moderator-reset', null, null, null, null); }
-  else if (decision === 'fail') { q.setAgeCheck.run('failed', id); q.setStatus.run('banned', id); kickUser(id, 'QuickFlirt is for adults only.'); dropInbox(id); }
+  else if (decision === 'fail') { q.setAgeCheck.run('failed', id); q.setStatus.run('banned', id); kickUser(id, 'CamHookup is for adults only.'); dropInbox(id); }
   else return res.status(400).json({ error: 'decision must be pass, retry or fail' });
   deleteReviewPhoto(id);
   console.log(`[age-check] moderator decision for user ${id}: ${decision}`);
@@ -1105,7 +1105,7 @@ io.on('connection', socket => {
     removeFromQueue(userId);
     endPair(existing);
     if (existing.callId) endCall(existing.callId, 'cancelled');
-    existing.socket.emit('kicked', 'You opened QuickFlirt somewhere else.');
+    existing.socket.emit('kicked', 'You opened CamHookup somewhere else.');
     existing.socket.disconnect(true);
   }
   const entry = { socket, user: q.userById.get(userId), partner: null, lastPartner: null, liked: false, category: null, callId: null };
@@ -1226,4 +1226,4 @@ io.on('connection', socket => {
   });
 });
 
-server.listen(PORT, () => console.log(`QuickFlirt running on http://localhost:${PORT}`));
+server.listen(PORT, () => console.log(`CamHookup running on http://localhost:${PORT}`));

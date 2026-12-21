@@ -1,9 +1,9 @@
-// QuickFlirt service worker: makes the site installable and shows notifications.
+// CamHookup service worker: makes the site installable and shows notifications.
 // It deliberately caches nothing, so updates to the site show up straight away.
 const OFFLINE = `<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QuickFlirt</title><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
+<title>CamHookup</title><body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;
 background:#120d16;color:#f3eef6;font:16px system-ui;text-align:center;padding:24px">
-<div><h2 style="color:#ff4f7b">You're offline</h2><p>QuickFlirt needs an internet connection.</p>
+<div><h2 style="color:#ff4f7b">You're offline</h2><p>CamHookup needs an internet connection.</p>
 <button onclick="location.reload()" style="padding:10px 18px;border:0;border-radius:10px;background:#ff4f7b;color:#fff;font-weight:700">Try again</button></div>`;
 
 self.addEventListener('install', () => self.skipWaiting());
@@ -17,7 +17,7 @@ self.addEventListener('fetch', e => {
 self.addEventListener('push', e => {
   let d = {};
   try { d = e.data.json(); } catch {}
-  e.waitUntil(self.registration.showNotification(d.title || 'QuickFlirt', {
+  e.waitUntil(self.registration.showNotification(d.title || 'CamHookup', {
     body: d.body || '',
     tag: d.tag,
     renotify: !!d.tag,
@@ -27,7 +27,7 @@ self.addEventListener('push', e => {
   }));
 });
 
-// Tapping a notification focuses QuickFlirt if it's open, or opens it.
+// Tapping a notification focuses CamHookup if it's open, or opens it.
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const url = new URL(e.notification.data?.url || '/', self.location.origin).href;

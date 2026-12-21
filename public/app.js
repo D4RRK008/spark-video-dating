@@ -1,4 +1,4 @@
-/* QuickFlirt client: account -> profile -> WebRTC cam-to-cam matching */
+/* CamHookup client: account -> profile -> WebRTC cam-to-cam matching */
 const $ = id => document.getElementById(id);
 
 // STUN/TURN servers come from the server (/api/ice), configured with environment variables.
@@ -217,7 +217,7 @@ let installPrompt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; updateInstallTile(); });
-window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallTile(); toast('QuickFlirt installed ✓'); });
+window.addEventListener('appinstalled', () => { installPrompt = null; updateInstallTile(); toast('CamHookup installed ✓'); });
 function updateInstallTile() { $('tile-install').classList.toggle('hidden', isStandalone() || !(installPrompt || isIOS)); }
 $('tile-install').onclick = async () => {
   if (installPrompt) { installPrompt.prompt(); await installPrompt.userChoice.catch(() => {}); installPrompt = null; updateInstallTile(); }
@@ -315,7 +315,7 @@ $('auth-form').onsubmit = async e => {
       if (!dob) return (err.textContent = 'Please enter your date of birth.');
       if (ageOf(dob) < 18 || sessionStorage.getItem('spark-underage')) {
         sessionStorage.setItem('spark-underage', '1');
-        return (err.textContent = 'Sorry, QuickFlirt is only for adults 18 and over.');
+        return (err.textContent = 'Sorry, CamHookup is only for adults 18 and over.');
       }
       if (!$('agree').checked) return (err.textContent = 'Please confirm you agree to the rules.');
       me = await api('POST', '/api/signup', { email, password, dob, agreed: true });
@@ -356,7 +356,7 @@ function openMenu(message) {
   else if (me.idCheck === 'rejected') note = 'Your ID check was not approved.';
   else if (me.ageCheck === 'none') note = "You'll take a quick selfie age check first.";
   else if (me.ageCheck === 'review') note = 'Your age check is waiting for a moderator.';
-  else if (me.ageCheck === 'failed') note = 'QuickFlirt is only for adults 18 and over.';
+  else if (me.ageCheck === 'failed') note = 'CamHookup is only for adults 18 and over.';
   $('start-note').textContent = note;
   $('start-btn').disabled = me.status !== 'active' || me.ageCheck === 'failed' || me.idCheck === 'rejected';
 
@@ -1167,7 +1167,7 @@ function openAgeCheck() {
   if (me.ageCheck === 'review') {
     return ageState('review', "Thanks! We couldn't confirm your age automatically, so a moderator will review your selfie. Check back soon.", 'wait');
   }
-  if (me.ageCheck === 'failed') return ageState('failed', 'QuickFlirt is only for adults 18 and over.', 'bad');
+  if (me.ageCheck === 'failed') return ageState('failed', 'CamHookup is only for adults 18 and over.', 'bad');
   // The check needs the real camera image even though cameras are hidden in matches by default.
   localStream.getVideoTracks().forEach(t => (t.enabled = true));
   $('selfie-video').srcObject = localStream;

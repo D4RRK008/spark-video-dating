@@ -445,3 +445,8 @@ button.hero-badge:hover { background: rgba(255,255,255,.22); }
 .cam-err { color: #ffb4b4 !important; margin-top: 6px !important; }
 .cam-err:empty { display: none; }
 @media (max-width: 380px) { .live-pill { font-size: 10px; } }
+
+/* Random video dates: hide who the partner is, keep only their camera status */
+.partner-card.anon .p-top, .partner-card.anon #p-interests, .partner-card.anon #p-bio { display: none; }
+.partner-card.anon { padding: 6px 8px; }
+.partner-card.anon #p-cam { margin: 0; }

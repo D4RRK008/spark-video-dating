@@ -368,7 +368,7 @@ function openMenu(message) {
   $('menu-msg').textContent = message || '';
   $('menu-msg').classList.toggle('hidden', !message);
   $('tile-premium-sub').textContent = me.premium
-    ? `Active until ${sqlDate(me.premiumUntil).toLocaleDateString()}` : 'See your likes, get matched first';
+    ? `Active until ${sqlDate(me.premiumUntil).toLocaleDateString()}` : 'See who liked you';
   updateInstallTile();
   updatePushBanner();
   show('menu');
@@ -819,13 +819,13 @@ function renderGiftGrid(box, onPick) {
 async function openGifts(target, name) {
   giftTarget = target;
   if (!tokenInfo) { try { await loadTokenInfo(); } catch {} }
-  $('gift-name').textContent = name || '';
+  $('gift-name').textContent = name || 'them';
   $('gift-msg').textContent = '';
   $('gift-buy').classList.add('hidden');
   renderGiftGrid($('gift-list'), sendGift);
   $('gift-dialog').showModal();
 }
-$('gift-btn').onclick = () => inMatch && openGifts('video', partner?.name);
+$('gift-btn').onclick = () => inMatch && openGifts('video', callMode ? partner?.name : null);
 $('convo-gift').onclick = () => convo?.partner && openGifts(convo.partner.id, convo.partner.name);
 
 function giftFailed(error, needTokens) {
@@ -1405,6 +1405,15 @@ async function flushIce() {
 }
 
 // ---- Socket: matching lifecycle ----------------------------------------------
+function fillPartnerCard(p) {
+  $('p-name').textContent = p.name || '';
+  $('p-age').textContent = p.age || '';
+  $('p-bio').textContent = p.bio || '';
+  $('p-premium').classList.toggle('hidden', !p.premium);
+  $('p-avatar').innerHTML = '';
+  if (p.photo) { const a = avatar(p, 'av sm'); a.onclick = () => showProfileDialog(p); $('p-avatar').appendChild(a); }
+  interestChips(p.interests || [], $('p-interests'));
+}
 function setInMatch(on) {
   inMatch = on;
   ['like-btn', 'gift-btn', 'report-btn', 'chat-input', 'send-btn'].forEach(id => ($(id).disabled = !on));
@@ -1471,21 +1480,17 @@ function connect() {
 
   socket.on('searching', () => { if (!callMode) searchingUI(); });
 
-  socket.on('matched', async ({ partner: p, initiator, shared = [] }) => {
+  socket.on('matched', async ({ partner: p, initiator }) => {
     partner = p;
     setCamera(false);
     setInMatch(true);
     if (callMode) $('end-call-btn').textContent = 'End call';
     $('messages').innerHTML = '';
-    addMsg(`You're connected with ${p.name}. Cameras start hidden; show yours when you're ready.`, 'sys');
-    if (shared.length) addMsg(`You both like ${shared.map(id => { const i = interestById(id); return i ? `${i.icon} ${i.name}` : ''; }).filter(Boolean).join(', ')}`, 'sys');
-    $('p-name').textContent = p.name;
-    $('p-age').textContent = p.age;
-    $('p-bio').textContent = p.bio || '';
-    $('p-premium').classList.toggle('hidden', !p.premium);
-    $('p-avatar').innerHTML = '';
-    if (p.photo) { const a = avatar(p, 'av sm'); a.onclick = () => showProfileDialog(p); $('p-avatar').appendChild(a); }
-    interestChips(p.interests, $('p-interests'), shared);
+    // Random video dates are anonymous: no name, photo or profile until you match. Calls with a match show who it is.
+    $('partner-card').classList.toggle('anon', !callMode);
+    addMsg(callMode ? `You're connected with ${p.name}. Cameras start hidden; show yours when you're ready.`
+      : "You're connected with someone new. Cameras start hidden; show yours when you're ready. Like each other to match and see profiles.", 'sys');
+    fillPartnerCard(p);
     setPartnerCam(false);
     $('remote-overlay').classList.add('hidden');
     createPeer();
@@ -1516,7 +1521,7 @@ function connect() {
 
   socket.on('partner-left', () => {
     if (callMode) return endCallView(`${partner?.name || 'They'} ended the call.`);
-    addMsg(`${partner?.name || 'They'} left.`, 'sys');
+    addMsg('They left.', 'sys');
     searchingUI('They left. Finding someone new…');
     socket.emit('find');
   });
@@ -1531,6 +1536,9 @@ function connect() {
   socket.on('partner-liked', () => { if (!callMode) $('liked-badge').classList.remove('hidden'); });
   socket.on('mutual', p => {
     toast(`It's a match with ${p.name}! ♥`);
+    partner = p;
+    fillPartnerCard(p);
+    $('partner-card').classList.remove('anon'); // matched: now you can see who it is
     addMsg(`It's a match! You both liked each other.`, 'sys');
     loadMatches();
   });

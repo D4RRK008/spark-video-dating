@@ -921,16 +921,10 @@ function removeFromQueue(id) {
   if (i !== -1) queue.splice(i, 1);
 }
 
-function wants(x, y) {
-  const yAge = ageFromDob(y.dob);
-  return (x.seeking === 'everyone' || x.seeking === y.gender) && yAge >= x.min_age && yAge <= x.max_age;
-}
-
 function compatible(a, b) {
   return a.user.id !== b.user.id && a.category && a.category === b.category &&
     a.lastPartner !== b.user.id && b.lastPartner !== a.user.id &&
-    !q.blockedEither.get(a.user.id, b.user.id, b.user.id, a.user.id) &&
-    wants(a.user, b.user) && wants(b.user, a.user);
+    !q.blockedEither.get(a.user.id, b.user.id, b.user.id, a.user.id);
 }
 
 function endPair(entry, notifyPartner = true) {
@@ -954,27 +948,20 @@ function findMatch(entry) {
   if (!idOk(entry.user)) return kickUser(entry.user.id, 'Please complete the ID check first.');
   if (!ageOk(entry.user)) return kickUser(entry.user.id, 'Please complete the age check first.');
   if (!categoryById(entry.category)) return entry.socket.emit('pick-category');
-  // Prefer people with shared interests, then Premium members, then whoever has waited longest.
-  let idx = -1, bestScore = -1;
+  // Random: anyone waiting in the same category (except blocks and the person you just left).
+  const candidates = [];
   queue.forEach((id, i) => {
     const other = live.get(id);
-    if (!other || other.partner || !compatible(entry, other)) return;
-    const score = sharedInterests(entry.user, other.user).length * 10 + (isPremium(other.user) ? 5 : 0);
-    if (score > bestScore) { idx = i; bestScore = score; }
+    if (other && !other.partner && compatible(entry, other)) candidates.push(i);
   });
-  if (idx === -1) {
-    // Premium members wait at the front of the line.
-    if (isPremium(entry.user)) queue.unshift(entry.user.id); else queue.push(entry.user.id);
+  if (!candidates.length) {
+    queue.push(entry.user.id);
     entry.socket.emit('searching');
     return;
   }
+  const idx = candidates[crypto.randomInt(candidates.length)];
   const other = live.get(queue.splice(idx, 1)[0]);
   pair(other, entry, categoryById(entry.category));
-}
-
-function sharedInterests(a, b) {
-  const theirs = new Set(interestsOf(b));
-  return interestsOf(a).filter(i => theirs.has(i));
 }
 
 // Connect two live people. `initiator` makes the WebRTC offer.
@@ -982,11 +969,13 @@ function pair(initiator, answerer, category) {
   initiator.partner = answerer.user.id;
   answerer.partner = initiator.user.id;
   initiator.category = answerer.category = category.id;
-  const shared = sharedInterests(initiator.user, answerer.user);
   const entry = answerer, other = initiator;
   const alreadyLikedYou = (a, b) => !!q.likes.get(a.user.id, b.user.id);
-  other.socket.emit('matched', { partner: publicProfile(entry.user), initiator: true, category, shared });
-  entry.socket.emit('matched', { partner: publicProfile(other.user), initiator: false, category, shared });
+  // Random video dates are anonymous: only the id (needed to like, gift and report). Calls with a match show the profile.
+  const anonymous = category.id !== PRIVATE_CALL.id;
+  const who = u => (anonymous ? { id: u.id, anonymous: true } : publicProfile(u));
+  other.socket.emit('matched', { partner: who(entry.user), initiator: true, category });
+  entry.socket.emit('matched', { partner: who(other.user), initiator: false, category });
   // Likes persist, so a person who liked you before still shows as liking you.
   if (alreadyLikedYou(entry, other)) other.socket.emit('partner-liked');
   if (alreadyLikedYou(other, entry)) entry.socket.emit('partner-liked');
@@ -1194,7 +1183,8 @@ io.on('connection', socket => {
     reply({ ok: true, balance: myBalance });
     socket.emit('balance', myBalance);
     p.socket.emit('balance', q.balance.get(p.user.id).tokens);
-    p.socket.emit('gift', { from: q.userById.get(userId).name, giftId: gift.id });
+    const named = p.category === PRIVATE_CALL.id || q.isMatch.get({ a: userId, b: p.user.id });
+    p.socket.emit('gift', { from: named ? q.userById.get(userId).name : 'Someone', giftId: gift.id });
   });
 
   socket.on('like', () => {

@@ -32,13 +32,15 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - **Photo:** a square photo of your face. The AI checks there is exactly one clear face (otherwise it asks for another)
   and flags faces that look under 18. **Every photo waits for a moderator** before anyone else sees it; until then
   the old one (if any) stays. Photos are only shown to logged-in members.
-- **Interests:** up to 5 from the list in `interests.js`. Video dating prefers people with shared interests, and the
-  chat says what you have in common.
+- **Interests:** up to 5 from the list in `interests.js`, shown on profiles.
+
+**Video dating is random and anonymous.** Start matching pairs you with a random person waiting in the same
+category (never someone you blocked, or the person you just left). Gender and age preferences don't filter matches.
+Neither side sees the other's name, photo or profile until they like each other and match.
 
 ## Premium
 - Paid with tokens: **300 tokens for 30 days** (change it in `tokens.js`). It doesn't renew automatically.
-- Perks: see **who liked you** and like them back for an instant match; **skip the line** (matched before others);
-  a 👑 badge. Everyone sees how many people liked them.
+- Perks: see **who liked you** and like them back for an instant match; a 👑 badge on your profile. Everyone sees how many people liked them.
 - Moderators can give or end Premium from the Users tab.
 
 ## Install as an app, and notifications

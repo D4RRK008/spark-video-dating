@@ -363,7 +363,7 @@ function openMenu(message) {
   $('menu-msg').textContent = message || '';
   $('menu-msg').classList.toggle('hidden', !message);
   $('tile-premium-sub').textContent = me.premium
-    ? `Active until ${sqlDate(me.premiumUntil).toLocaleDateString()}` : 'See who liked you and get matched first';
+    ? `Active until ${sqlDate(me.premiumUntil).toLocaleDateString()}` : 'See your likes, get matched first';
   updateInstallTile();
   updatePushBanner();
   show('menu');

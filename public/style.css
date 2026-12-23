@@ -461,3 +461,50 @@ button.hero-badge:hover { background: rgba(255,255,255,.22); }
 
 .cat-group { grid-column: 1 / -1; margin: 10px 2px 0; font-size: 13px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent); }
 .cat-group:first-child { margin-top: 0; }
+
+/* ---- Live streaming ---- */
+.live-dot { background: var(--danger) !important; }
+#live-list { align-items: flex-start; justify-content: center; padding: 24px; }
+.live-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-top: 16px; }
+.live-empty { grid-column: 1 / -1; padding: 30px 0; line-height: 1.6; }
+.live-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 0 0 12px; overflow: hidden; text-align: left;
+  background: #140f18; border: 1px solid var(--line); border-radius: 16px; font-weight: 400; color: var(--text); }
+.live-card:hover { border-color: var(--accent); }
+.live-card.explicit { border-color: #5a2233; }
+.live-card > strong, .live-card > span { padding: 0 12px; }
+.live-thumb { position: relative; width: 100%; aspect-ratio: 3 / 4; display: grid; place-items: center; font-size: 48px; font-weight: 800; color: #fff;
+  background: linear-gradient(135deg, var(--accent), #8a2be2) center / cover; margin-bottom: 6px; }
+.live-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; background: var(--danger); color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .06em; }
+.live-thumb .live-badge { position: absolute; top: 8px; left: 8px; }
+.live-viewers { padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 600; }
+.live-thumb .live-viewers { position: absolute; bottom: 8px; left: 8px; }
+.live-title { font-size: 15px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+#live-room { flex-direction: column; padding: 0; align-items: stretch; justify-content: flex-start; height: 100dvh; }
+.live-stage { position: relative; flex: 1 1 60%; min-height: 0; background: #000; }
+#live-video { width: 100%; height: 100%; object-fit: cover; background: #000; }
+#live-video.mirror { transform: scaleX(-1); }
+.live-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+.live-top { position: absolute; top: 12px; left: 12px; right: 12px; display: flex; align-items: center; gap: 8px; }
+.live-who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #fff; font-weight: 700; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+.live-cat { position: absolute; bottom: 12px; left: 12px; padding: 4px 10px; border-radius: 999px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px; font-weight: 600; }
+.live-cat.explicit { background: rgba(229,72,77,.8); }
+.live-panel { flex: 1 1 40%; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+.live-msgs { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+.live-msg { line-height: 1.35; word-wrap: break-word; }
+.live-msg b { color: var(--accent2); }
+.live-msg.host b { color: var(--accent); }
+.live-msg.sys { color: var(--muted); font-size: 12px; }
+.live-msg.giftmsg { color: #ffd166; font-weight: 600; font-size: 13px; }
+.live-msg .kick { margin-left: 6px; font-size: 11px; color: var(--muted); }
+.live-form { display: flex; gap: 8px; }
+.live-form input { flex: 1; min-width: 0; }
+.live-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.live-controls button { flex: 1; padding: 9px 8px; font-size: 14px; }
+.live-controls button.on { color: var(--ok); }
+#live-room:not(.streamer) .streamer-only, #live-room.streamer .viewer-only { display: none; }
+@media (min-width: 900px) {
+  #live-room { flex-direction: row; }
+  .live-stage { flex: 1 1 auto; }
+  .live-panel { flex: 0 0 360px; border-top: 0; border-left: 1px solid var(--line); }
+}
+#golive-btn { width: 100%; margin-top: 14px; }

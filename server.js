@@ -1017,6 +1017,7 @@ const inboxSockets = new Map(); // userId -> Set of sockets
 const inboxOnline = id => !!inboxSockets.get(id)?.size;
 
 function dropInbox(userId) {
+  endLiveFor(userId); // suspended, banned or deleted: stop their stream and their watching first (the sockets share a connection)
   for (const s of inboxSockets.get(userId) || []) s.disconnect(true);
   inboxSockets.delete(userId);
 }
@@ -1219,6 +1220,171 @@ io.on('connection', socket => {
     endPair(entry);
     if (entry.callId) endCall(entry.callId, 'cancelled');
     live.delete(userId);
+  });
+});
+
+// ---- Live streaming -------------------------------------------------------------------
+// One streamer, up to LIVE_MAX_VIEWERS viewers. Video goes straight from the streamer's browser to each viewer
+// (WebRTC, one connection per viewer), so it costs nothing to run but each stream is capped. For big audiences,
+// swap this for a streaming service (an SFU such as LiveKit or Cloudflare Calls).
+const LIVE_MAX_VIEWERS = Math.max(1, Math.min(50, parseInt(process.env.LIVE_MAX_VIEWERS, 10) || 10));
+const LIVE_CATEGORY_IDS = new Set(CATEGORIES.map(c => c.id));
+const streams = new Map(); // streamerId -> { id, title, category, startedAt, socket, viewers: Map(socketId -> { socket, userId }), banned: Set }
+const liveNs = io.of('/live');
+const room = id => `live:${id}`;
+
+function liveSummary(st, forUserId) {
+  const u = q.userById.get(st.id);
+  return { id: st.id, title: st.title, category: categoryById(st.category), startedAt: st.startedAt,
+    viewers: st.viewers.size, maxViewers: LIVE_MAX_VIEWERS, full: st.viewers.size >= LIVE_MAX_VIEWERS,
+    streamer: u ? publicProfile(u) : null, mine: st.id === forUserId };
+}
+function endStream(streamerId, reason = 'ended') {
+  const st = streams.get(streamerId);
+  if (!st) return;
+  streams.delete(streamerId);
+  liveNs.to(room(streamerId)).emit('stream-ended', reason);
+  for (const v of st.viewers.values()) { v.socket.leave(room(streamerId)); v.socket.data.watching = null; }
+  st.socket.leave(room(streamerId));
+  console.log(`[live] stream ${streamerId} ended (${reason})`);
+}
+function leaveStream(socket) {
+  const id = socket.data.watching;
+  if (!id) return;
+  socket.data.watching = null;
+  socket.leave(room(id));
+  const st = streams.get(id);
+  if (!st || !st.viewers.delete(socket.id)) return;
+  st.socket.emit('viewer-left', { viewer: socket.id });
+  liveNs.to(room(id)).emit('viewers', st.viewers.size);
+}
+function endLiveFor(userId) {
+  endStream(userId, 'removed');
+  for (const st of streams.values()) {
+    for (const v of [...st.viewers.values()]) if (v.userId === userId) { v.socket.emit('stream-ended', 'removed'); leaveStream(v.socket); }
+  }
+}
+
+app.get('/api/live', requireAuth, (req, res) => {
+  const me = req.user.id;
+  res.json([...streams.values()]
+    .filter(st => st.id === me || !q.blockedEither.get(me, st.id, st.id, me))
+    .sort((a, b) => b.viewers.size - a.viewers.size || a.startedAt - b.startedAt)
+    .map(st => liveSummary(st, me)));
+});
+
+// Same checks as video dating: logged in, active, profile done, ID and age checks passed.
+liveNs.use((socket, next) => {
+  const userId = userIdForToken(parseCookies(socket.handshake.headers.cookie)[COOKIE]);
+  const user = userId && q.userById.get(userId);
+  if (!user) return next(new Error('unauthorized'));
+  if (user.status !== 'active') return next(new Error(user.status));
+  if (!user.name || !user.gender) return next(new Error('profile-incomplete'));
+  if (!idOk(user)) return next(new Error('id-check'));
+  if (!ageOk(user)) return next(new Error('age-check'));
+  socket.data.userId = user.id;
+  next();
+});
+
+liveNs.on('connection', socket => {
+  const userId = socket.data.userId;
+  const ack = fn => (typeof fn === 'function' ? fn : () => {});
+  let lastChat = 0;
+  const myStream = () => { const st = streams.get(userId); return st && st.socket === socket ? st : null; };
+  // The stream this socket is in, as streamer or viewer.
+  const currentRoom = () => (myStream() ? userId : socket.data.watching);
+
+  socket.on('go-live', (data, cb) => {
+    const reply = ack(cb);
+    const title = clean(data?.title, 60) || 'Live now';
+    const category = String(data?.category || '');
+    if (!LIVE_CATEGORY_IDS.has(category)) return reply({ ok: false, error: 'Pick a category.' });
+    if (categoryById(category).explicit && !data?.consent) return reply({ ok: false, error: 'Please confirm the 18+ rules first.' });
+    if (streams.has(userId)) endStream(userId, 'restarted'); // e.g. a second tab
+    leaveStream(socket);
+    streams.set(userId, { id: userId, title, category, startedAt: Date.now(), socket, viewers: new Map(), banned: new Set() });
+    socket.join(room(userId));
+    console.log(`[live] user ${userId} went live in ${category}`);
+    reply({ ok: true, stream: liveSummary(streams.get(userId), userId) });
+  });
+
+  socket.on('end-live', () => { if (myStream()) endStream(userId); });
+
+  socket.on('watch', (data, cb) => {
+    const reply = ack(cb);
+    const id = Number(data?.id);
+    const st = streams.get(id);
+    if (!st) return reply({ ok: false, error: 'This stream has ended.' });
+    if (id === userId) return reply({ ok: false, error: "That's your own stream." });
+    if (st.banned.has(userId) || q.blockedEither.get(userId, id, id, userId)) return reply({ ok: false, error: "You can't watch this stream." });
+    if (categoryById(st.category)?.explicit && !data?.consent) return reply({ ok: false, error: 'Please confirm the 18+ rules first.' });
+    if (st.viewers.size >= LIVE_MAX_VIEWERS) return reply({ ok: false, error: 'This stream is full right now. Try again soon.' });
+    leaveStream(socket);
+    st.viewers.set(socket.id, { socket, userId });
+    socket.data.watching = id;
+    socket.join(room(id));
+    const me = q.userById.get(userId);
+    st.socket.emit('viewer-joined', { viewer: socket.id, user: { id: userId, name: me.name } });
+    liveNs.to(room(id)).emit('viewers', st.viewers.size);
+    reply({ ok: true, stream: liveSummary(st, userId) });
+  });
+
+  socket.on('leave', () => leaveStream(socket));
+
+  // WebRTC signalling. Streamer -> viewer: { to: viewerSocketId, sdp|candidate }. Viewer -> streamer: { sdp|candidate }.
+  socket.on('signal', data => {
+    const st = myStream();
+    if (st) return st.viewers.get(String(data?.to))?.socket.emit('signal', { sdp: data.sdp, candidate: data.candidate });
+    const watching = socket.data.watching && streams.get(socket.data.watching);
+    if (watching) watching.socket.emit('signal', { from: socket.id, sdp: data?.sdp, candidate: data?.candidate });
+  });
+
+  socket.on('chat', text => {
+    const id = currentRoom();
+    const now = Date.now();
+    if (!id || now - lastChat < 500) return;
+    lastChat = now;
+    const msg = clean(text, 300);
+    if (!msg) return;
+    liveNs.to(room(id)).emit('chat', { userId, name: q.userById.get(userId).name, text: msg, streamer: id === userId });
+  });
+
+  socket.on('gift', (data, cb) => {
+    const reply = ack(cb);
+    const id = socket.data.watching;
+    const st = id && streams.get(id);
+    if (!st) return reply({ ok: false, error: "You're not watching a stream." });
+    const gift = giftById(String(data?.giftId || ''));
+    if (!gift) return reply({ ok: false, error: 'That gift is not available.' });
+    if (giftTooSoon(userId)) return reply({ ok: false, error: 'Slow down a little.' });
+    if (!transferGift(userId, id, gift)) return reply({ ok: false, error: 'Not enough tokens.', needTokens: true });
+    console.log(`[gift] user ${userId} -> user ${id}: ${gift.id} (${gift.tokens}) on live`);
+    const balance = q.balance.get(userId).tokens;
+    reply({ ok: true, balance });
+    st.socket.emit('balance', q.balance.get(id).tokens);
+    liveNs.to(room(id)).emit('gift', { userId, name: q.userById.get(userId).name, giftId: gift.id });
+  });
+
+  // Streamer removes a viewer for the rest of this stream.
+  socket.on('kick', viewerUserId => {
+    const st = myStream();
+    if (!st) return;
+    const uid = Number(viewerUserId);
+    st.banned.add(uid);
+    for (const v of [...st.viewers.values()]) if (v.userId === uid) { v.socket.emit('stream-ended', 'kicked'); leaveStream(v.socket); }
+  });
+
+  socket.on('report', reason => {
+    const id = socket.data.watching;
+    if (!id) return;
+    leaveStream(socket);
+    reportUser(userId, id, reason, 'live');
+    socket.emit('stream-ended', 'reported');
+  });
+
+  socket.on('disconnect', () => {
+    if (myStream()) endStream(userId, 'disconnected');
+    leaveStream(socket);
   });
 });
 

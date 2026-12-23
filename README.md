@@ -28,6 +28,18 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - **⋯** in a conversation: view profile, report (moderators can read the conversation), or unmatch (blocks for good).
 - Limits: messages only between matches, up to 200 an hour per person.
 
+## Live streaming
+- **Live** tab: everyone streaming right now, with title, category and viewer count (a red badge shows how many).
+- **Go live**: title + category (18+ Explicit categories need the streamer to confirm everyone on camera is 18+ and
+  has agreed). Only ID-verified members can stream or watch, and viewers confirm the 18+ rules for explicit streams.
+- Viewers chat, send gifts (tokens go to the streamer; the gift pops up for everyone), report or leave. Streamers can
+  mute their mic or hide their camera, **Remove** a viewer for the rest of the stream, and end it.
+- Reports from a stream show as "Live stream" on the Moderation page. Suspending or banning someone ends their stream.
+- **How it works / limits:** video goes straight from the streamer's browser to each viewer (WebRTC), so it costs
+  nothing to run but uses the streamer's upload for every viewer. Each stream is capped at `LIVE_MAX_VIEWERS`
+  (default 10, max 50). For bigger audiences, move streaming to an SFU service (LiveKit, Cloudflare Calls, Agora);
+  the chat, gifts and moderation code stay the same. Streams aren't recorded.
+
 ## Profiles: photos and interests
 - **Photo:** a square photo of your face. The AI checks there is exactly one clear face (otherwise it asks for another)
   and flags faces that look under 18. **Every photo waits for a moderator** before anyone else sees it; until then

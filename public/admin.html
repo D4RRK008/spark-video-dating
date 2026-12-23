@@ -88,6 +88,8 @@
     .h-prop.done { border-color: var(--line); background: #121212; }
     .h-prop .h-sum { font-weight: 600; }
     .h-res:empty { display: none; }
+    .pr-media { width: 100%; max-height: 420px; object-fit: contain; background: #000; border-radius: 10px; }
+    .pr-cap { margin-top: 4px; white-space: pre-wrap; }
     .helper-off { background: #101010; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
   </style>
 </head>
@@ -109,6 +111,7 @@
         <button data-tab="ids" class="active">ID checks<span class="n" id="n-ids"></span></button>
         <button data-tab="reports">Reports<span class="n" id="n-reports"></span></button>
         <button data-tab="photos">Photos<span class="n" id="n-photos"></span></button>
+        <button data-tab="posts">Posts<span class="n" id="n-posts"></span></button>
         <button data-tab="users">Users</button>
         <button data-tab="cats">Categories</button>
         <button data-tab="site">Site</button>
@@ -206,6 +209,11 @@
           <p class="set-msg small"></p><button class="primary">Save</button>
         </form>
       </div>
+      <div id="tab-posts" class="tab stack hidden">
+        <p class="muted small">Photos and videos people want to post or sell. Nothing is visible to others until you approve it. Approve only if: everyone shown looks clearly adult, nothing on the off-limits list, it looks like the poster's own content (same person as their ID, or they're clearly the creator), and no one else's identity or private info is shown. Declined and removed files are deleted.</p>
+        <div class="row" style="gap:6px"><button type="button" class="primary small-btn" data-pf="pending">Waiting</button><button type="button" class="ghost small-btn" data-pf="live">Recently approved</button></div>
+        <div id="post-review" class="stack"></div>
+      </div>
       <div id="tab-users" class="tab stack hidden">
         <div class="row"><input id="user-q" placeholder="Search by email, name or ID" style="flex:1" /><button id="user-go" class="primary">Search</button></div>
         <div id="user-list" class="stack"></div>
@@ -219,7 +227,7 @@
     let key = sessionStorage.getItem('qf-admin-key') || '';
     let tab = 'ids';
     const REASONS = { underage: 'Looks under 18', 'non-consensual': 'Unwanted / non-consensual', 'explicit-in-sfw': 'Nudity in a no-nudity category', harassment: 'Harassment or hate', scam: 'Scam / asking for money', other: 'Something else' };
-    const CATS = { chat: 'Just chatting', flirty: 'Flirty', spicy: 'Spicy', kink: 'Kink-friendly', curvy: 'BBW & curvy', chubby: 'Chubby', slim: 'Slim & skinny', muscle: 'Muscle & fit', bigcock: 'Big cock', smallcock: 'Small cock', hairypussy: 'Hairy pussy', shavedpussy: 'Shaved pussy', hairycock: 'Hairy cock', shavedcock: 'Shaved cock', bigboobs: 'Big boobs', smallboobs: 'Small boobs', bigbooty: 'Big booty', bears: 'Hairy men & bears', inked: 'Tattoos & piercings', mature: 'Mature 40+', milf: 'MILF', trans: 'Trans & admirers', couples: 'Couples', feet: 'Feet', bdsm: 'BDSM & bondage', domsub: 'Dom & sub', femdom: 'Femdom', spanking: 'Spanking & impact', latex: 'Latex & leather', sph: 'SPH & humiliation', cuck: 'Cuckold & hotwife', pegging: 'Pegging', exhib: 'Exhibitionists & voyeurs', roleplay: 'Roleplay', toys: 'Toys & dildos', anal: 'Anal', squirt: 'Squirting', joi: 'JOI & edging', cumshow: 'Cum shows', mutual: 'Mutual masturbation', private: 'Private call', messages: 'Messages', live: 'Live stream' };
+    const CATS = { post: 'Post', chat: 'Just chatting', flirty: 'Flirty', spicy: 'Spicy', kink: 'Kink-friendly', curvy: 'BBW & curvy', chubby: 'Chubby', slim: 'Slim & skinny', muscle: 'Muscle & fit', bigcock: 'Big cock', smallcock: 'Small cock', hairypussy: 'Hairy pussy', shavedpussy: 'Shaved pussy', hairycock: 'Hairy cock', shavedcock: 'Shaved cock', bigboobs: 'Big boobs', smallboobs: 'Small boobs', bigbooty: 'Big booty', bears: 'Hairy men & bears', inked: 'Tattoos & piercings', mature: 'Mature 40+', milf: 'MILF', trans: 'Trans & admirers', couples: 'Couples', feet: 'Feet', bdsm: 'BDSM & bondage', domsub: 'Dom & sub', femdom: 'Femdom', spanking: 'Spanking & impact', latex: 'Latex & leather', sph: 'SPH & humiliation', cuck: 'Cuckold & hotwife', pegging: 'Pegging', exhib: 'Exhibitionists & voyeurs', roleplay: 'Roleplay', toys: 'Toys & dildos', anal: 'Anal', squirt: 'Squirting', joi: 'JOI & edging', cumshow: 'Cum shows', mutual: 'Mutual masturbation', private: 'Private call', messages: 'Messages', live: 'Live stream' };
 
     async function call(method, url, body) {
       const res = await fetch(url, {
@@ -269,7 +277,7 @@
     async function loadSummary() {
       const s = await json('GET', '/admin/summary');
       const set = (id, n) => { $(id).textContent = n || ''; };
-      set('n-ids', s.idChecks); set('n-reports', s.reports); set('n-photos', s.photos);
+      set('n-ids', s.idChecks); set('n-reports', s.reports); set('n-photos', s.photos); set('n-posts', s.posts);
       $('stats').textContent = `${s.online} in video now · ${s.waiting} waiting for a match`;
     }
     function showTab(t) {
@@ -295,7 +303,48 @@
       if (tab === 'users') return $('user-detail').classList.contains('hidden') ? searchUsers() : null;
       if (tab === 'cats') return loadCats();
       if (tab === 'site') return loadSite();
+      if (tab === 'posts') return loadPostReview();
       if (tab === 'helper') return loadHelper();
+    }
+
+    // ---- Posts review ----
+    let postFilter = 'pending';
+    document.querySelectorAll('[data-pf]').forEach(b => (b.onclick = () => {
+      postFilter = b.dataset.pf;
+      document.querySelectorAll('[data-pf]').forEach(x => x.className = (x === b ? 'primary' : 'ghost') + ' small-btn');
+      loadPostReview();
+    }));
+    async function loadPostReview() {
+      const box = $('post-review');
+      const { posts } = await json('GET', `/admin/posts?status=${postFilter}`);
+      box.innerHTML = posts.length ? '' : `<p class="muted">${postFilter === 'pending' ? 'Nothing waiting. 🎉' : 'No approved posts yet.'}</p>`;
+      for (const p of posts) {
+        const card = document.createElement('div'); card.className = 'card stack post-rev';
+        const info = document.createElement('div'); info.className = 'small';
+        info.innerHTML = '<b class="pr-who"></b> <span class="muted pr-meta"></span><div class="pr-cap"></div>';
+        info.querySelector('.pr-who').textContent = `${p.user.name || 'No name'} (#${p.user.id})`;
+        info.querySelector('.pr-meta').textContent = ` · ${p.user.email} · ID: ${p.user.idCheck} · ${p.kind} · ${(p.bytes / 1048576).toFixed(1)} MB · ${p.price ? '🪙 ' + p.price : 'free'} · ${when(p.createdAt)}`;
+        info.querySelector('.pr-cap').textContent = p.caption ? `“${p.caption}”` : '';
+        const media = document.createElement(p.kind === 'video' ? 'video' : 'img');
+        media.className = 'pr-media';
+        if (p.kind === 'video') { media.controls = true; media.playsInline = true; media.muted = true; }
+        call('GET', p.media).then(async r => { if (r.ok) media.src = URL.createObjectURL(await r.blob()); }).catch(() => {});
+        const row = document.createElement('div'); row.className = 'row'; row.style.flexWrap = 'wrap';
+        const act = async (action, note) => {
+          try { await json('POST', `/admin/posts/${p.id}`, { action, note }); card.remove(); if (!box.children.length) box.innerHTML = '<p class="muted">All done. 🎉</p>'; loadSummary().catch(() => {}); }
+          catch (e) { alert(e.message); }
+        };
+        const mk = (label, cls, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = cls + ' small-btn'; b.textContent = label; b.onclick = fn; row.appendChild(b); };
+        if (postFilter === 'pending') {
+          mk('Approve', 'primary', () => act('approve'));
+          mk('Decline', 'ghost danger-text', () => { const n = prompt('Reason shown to the poster (optional):', "This post doesn't follow the posting rules."); if (n !== null) act('decline', n); });
+        } else {
+          mk('Remove', 'ghost danger-text', () => { const n = prompt('Reason shown to the poster (optional):', 'Removed by a moderator.'); if (n !== null) act('remove', n); });
+        }
+        mk('View user', 'ghost', () => { location.hash = 'users'; $('user-q').value = String(p.user.id); showTab('users').then(() => $('user-go').click()).catch(() => {}); });
+        card.append(info, media, row);
+        box.appendChild(card);
+      }
     }
 
     // ---- Helper (Claude) ----
@@ -695,7 +744,7 @@
     $('logout').onclick = () => lock();
     // /admin.html#reports (etc.) opens that tab, e.g. from the app's account menu.
     const startTab = location.hash.slice(1);
-    if (['ids', 'reports', 'photos', 'users', 'cats', 'site', 'helper'].includes(startTab)) {
+    if (['ids', 'reports', 'photos', 'posts', 'users', 'cats', 'site', 'helper'].includes(startTab)) {
       tab = startTab;
       document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
       document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hidden', x.id !== 'tab-' + tab));

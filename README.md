@@ -42,6 +42,21 @@ and has a Reset button:
 Settings are stored in the database; `tokens.js`, `gifts.js` and the `SITE_BANNER` / `LIVE_MAX_VIEWERS` env vars
 are only the defaults. Wording from the Terms' off-limits list is refused.
 
+## Posts: photos and videos for sale
+- **Posts** tab: a feed of photos and videos. ID-verified members tap **New post**, choose a photo (re-encoded as
+  JPEG in the browser, max 2048px, which also strips location data) or a video (MP4, WebM or MOV, up to
+  `POST_MAX_MB`, default 60), add a caption and a price in tokens (0 = free), and confirm the posting rules.
+- **Every post is reviewed first** (Moderation page → **Posts**). Approve, decline (the file is deleted and the poster
+  sees the reason) or later remove. Card networks require this pre-publication review for adult content.
+- **Locked posts** show only a tiny blurred preview and an **Unlock for 🪙 N** button. The file itself is only sent to
+  the poster, buyers, moderators, or everyone if free. Unlocking moves the tokens to the poster (shown in token history
+  and on **My posts**, with sales and earnings per post).
+- Members can report a post (the poster is then hidden for them). Suspended or banned members' posts are hidden;
+  deleting a post or an account deletes the files. Captions with off-limits wording are refused.
+- **Storage:** files are kept on the Render disk next to the database (`posts/`). Videos fill a 1 GB disk quickly:
+  increase the disk in Render, or move media to object storage (S3 / Cloudflare R2) before this gets busy.
+- Posters can't withdraw earnings yet (see payouts).
+
 ## Admin helper (Claude)
 Moderation page → **✨ Helper** (also in the app's account menu). Type what you want changed, e.g. "make roses cost
 8 tokens", "add a banner for the weekend sale" or "add a Fire play category to Extreme". The helper reads the current

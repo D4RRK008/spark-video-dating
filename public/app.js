@@ -1532,9 +1532,11 @@ function connect() {
 
   socket.on('partner-left', () => {
     if (callMode) return endCallView(`${partner?.name || 'They'} ended the call.`);
+    const p = partner, alreadyLiked = $('like-btn').classList.contains('done');
     addMsg('They left.', 'sys');
     searchingUI('They left. Finding someone new…');
     socket.emit('find');
+    if (!alreadyLiked) rateAfterDate(p, 'They left. Did you like them?');
   });
 
   socket.on('chat', text => addMsg(text, 'them'));
@@ -1556,8 +1558,35 @@ function connect() {
 }
 
 // ---- Controls ----------------------------------------------------------------
-$('next-btn').onclick = () => {
+// Ask "Did you like them?" about someone you just met. Resolves true for Like.
+let likeAsk = null;
+function askLike(question) {
+  if (likeAsk) return Promise.resolve(false); // already asking
+  const dlg = $('like-dialog');
+  $('like-q').textContent = question;
+  return new Promise(resolve => {
+    likeAsk = resolve;
+    dlg.returnValue = '';
+    dlg.onclose = () => { likeAsk = null; resolve(dlg.returnValue === 'like'); };
+    dlg.showModal();
+  });
+}
+async function rateAfterDate(p, question) {
+  if (!p?.id || !socket) return;
+  if (await askLike(question)) {
+    socket?.emit('rate', { userId: p.id, like: true });
+    toast("Liked ♥ If they like you too, you'll match.");
+  }
+}
+
+$('next-btn').onclick = async () => {
   if (!socket) return;
+  // Before moving on, ask if they liked this person (unless they already tapped Like).
+  if (inMatch && partner && !callMode && !$('like-btn').classList.contains('done')) {
+    const p = partner;
+    if (await askLike('Did you like them?')) { socket.emit('rate', { userId: p.id, like: true }); toast("Liked ♥ If they like you too, you'll match."); }
+    if (!socket) return;
+  }
   searchingUI();
   $('messages').innerHTML = '';
   socket.emit('next');

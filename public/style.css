@@ -519,3 +519,9 @@ button.hero-badge:hover { background: rgba(255,255,255,.22); }
 .start-match .ic { width: 24px; height: 24px; }
 .start-match:disabled { opacity: .45; box-shadow: none; }
 .logo { letter-spacing: .02em; }
+
+/* "Did you like them?" */
+.like-dialog { text-align: center; max-width: 340px; }
+.like-heart { font-size: 54px; line-height: 1; color: var(--accent); }
+.like-actions { justify-content: center; gap: 10px; }
+.like-actions button { flex: 1; padding: 12px; font-size: 16px; }

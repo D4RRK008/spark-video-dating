@@ -970,10 +970,18 @@ function findMatch(entry) {
   pair(other, entry, categoryById(entry.category));
 }
 
+// The last few people someone was paired with, so they can still Like them right after leaving.
+function rememberPartner(entry, id) {
+  entry.recent ||= [];
+  entry.recent = [id, ...entry.recent.filter(x => x !== id)].slice(0, 10);
+}
+
 // Connect two live people. `initiator` makes the WebRTC offer.
 function pair(initiator, answerer, category) {
   initiator.partner = answerer.user.id;
   answerer.partner = initiator.user.id;
+  rememberPartner(initiator, answerer.user.id);
+  rememberPartner(answerer, initiator.user.id);
   initiator.category = answerer.category = category.id;
   const entry = answerer, other = initiator;
   const alreadyLikedYou = (a, b) => !!q.likes.get(a.user.id, b.user.id);
@@ -1126,6 +1134,24 @@ io.on('connection', socket => {
   });
   socket.on('stop', () => { removeFromQueue(userId); endPair(entry); if (entry.callId) endCall(entry.callId, 'cancelled'); });
   socket.on('next', () => { endPair(entry); findMatch(entry); });
+
+  // "Did you like them?" after leaving a video date: like someone you were just paired with.
+  // If they like you too it's a match, and you can message and call each other.
+  socket.on('rate', data => {
+    const other = Number(data?.userId);
+    if (!data?.like || !entry.recent?.includes(other)) return;
+    q.addLike.run(userId, other);
+    if (!q.isMatch.get({ a: userId, b: other })) {
+      const p = live.get(other);
+      if (p && p.partner === userId) p.socket.emit('partner-liked'); // still together: show "They liked you"
+      return;
+    }
+    const meU = q.userById.get(userId), them = q.userById.get(other);
+    if (!them) return;
+    console.log(`[match] user ${userId} and user ${other} (after the date)`);
+    notifyUser(userId, 'match', publicProfile(them), null);
+    notifyUser(other, 'match', publicProfile(meU), { title: "It's a match! ♥", body: `You and ${meU.name} liked each other`, url: `/?chat=${userId}`, tag: `match-${userId}` });
+  });
 
   // call: { userId } rings one of your matches.
   socket.on('call', data => {

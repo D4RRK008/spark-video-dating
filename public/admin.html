@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
-  <meta name="theme-color" content="#120d16" />
+  <meta name="theme-color" content="#0a0a0a" />
   <title>VYBE.TV moderation</title>
   <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="style.css" />
@@ -17,27 +17,27 @@
     .photos img { width: 100%; border-radius: 10px; background: #000; cursor: zoom-in; }
     .photos figcaption { font-size: 12px; color: var(--muted); }
     .facts { display: flex; flex-wrap: wrap; gap: 8px; font-size: 13px; }
-    .fact { background: #140f18; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
+    .fact { background: #101010; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
     .fact b { color: var(--text); }
     .warn { color: #f5c451; }
     .flags { display: flex; flex-wrap: wrap; gap: 6px; }
     .flag { font-size: 12px; font-weight: 700; padding: 4px 10px; border-radius: 999px; background: #3a2a10; color: #f5c451; }
     .flag.serious { background: rgba(229,72,77,.18); color: #ff8f93; border: 1px solid rgba(229,72,77,.5); }
-    .flag.plain { background: #2a2131; color: var(--muted); }
+    .flag.plain { background: #1f1f1f; color: var(--muted); }
     .check.urgent { border-color: rgba(229,72,77,.6); }
     .decide { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .decide .full { grid-column: 1 / -1; }
     .buttons { display: flex; flex-wrap: wrap; gap: 8px; }
     .zoom { position: fixed; inset: 0; background: rgba(0,0,0,.9); display: flex; align-items: center; justify-content: center; z-index: 50; }
     .zoom img { max-width: 96vw; max-height: 96vh; }
-    .tabbar { display: flex; gap: 6px; overflow-x: auto; background: #140f18; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
+    .tabbar { display: flex; gap: 6px; overflow-x: auto; background: #101010; border: 1px solid var(--line); border-radius: 12px; padding: 4px; }
     .tabbar button { flex: 1; white-space: nowrap; background: transparent; color: var(--muted); padding: 9px 12px; }
-    .tabbar button.active { background: #2a2131; color: var(--text); }
+    .tabbar button.active { background: #1f1f1f; color: var(--text); }
     .tabbar .n { display: inline-block; min-width: 18px; margin-left: 4px; padding: 0 5px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; }
     .tabbar .n:empty { display: none; }
     .who { display: flex; gap: 12px; align-items: center; }
     .who .grow { flex: 1; min-width: 0; }
-    .thumb { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; background: #2a2131; flex: none; cursor: zoom-in; }
+    .thumb { width: 56px; height: 56px; border-radius: 50%; object-fit: cover; background: #1f1f1f; flex: none; cursor: zoom-in; }
     .thumb.letter { display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 22px; color: #fff;
       background: linear-gradient(135deg, var(--accent), var(--accent2)); cursor: default; }
     .status { font-size: 11px; font-weight: 800; padding: 2px 8px; border-radius: 6px; text-transform: uppercase; }
@@ -45,9 +45,9 @@
     .status.suspended { background: #3a2a10; color: #f5c451; }
     .status.banned { background: rgba(229,72,77,.25); color: #ff8f93; }
     .items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
-    .items li { padding: 8px 10px; background: #140f18; border: 1px solid var(--line); border-radius: 10px; }
+    .items li { padding: 8px 10px; background: #101010; border: 1px solid var(--line); border-radius: 10px; }
     .transcript { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-    .transcript .t { padding: 4px 8px; border-radius: 8px; background: #2a2131; max-width: 90%; }
+    .transcript .t { padding: 4px 8px; border-radius: 8px; background: #1f1f1f; max-width: 90%; }
     .transcript .t.reported { align-self: flex-start; border: 1px solid rgba(229,72,77,.5); }
     .transcript .t.reporter { align-self: flex-end; }
     .user-row { display: flex; gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); cursor: pointer; }

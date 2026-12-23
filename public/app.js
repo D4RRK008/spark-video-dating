@@ -368,8 +368,6 @@ function openMenu(message) {
 
   $('menu-msg').textContent = message || '';
   $('menu-msg').classList.toggle('hidden', !message);
-  $('tile-premium-sub').textContent = me.premium
-    ? `Active until ${sqlDate(me.premiumUntil).toLocaleDateString()}` : 'See who liked you';
   updateInstallTile();
   updatePushBanner();
   show('menu');
@@ -445,8 +443,6 @@ async function startMatching() {
 $('tile-profile').onclick = () => openProfile();
 $('tile-matches').onclick = () => openMatches();
 $('tile-likes').onclick = openLikes;
-$('tile-premium').onclick = openPremium;
-$('tile-tokens').onclick = openTokens;
 $('menu-balance').onclick = openTokens;
 // Account dropdown (top right)
 function setAvatar(el, u) {

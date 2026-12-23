@@ -35,7 +35,7 @@ function layout(title, body) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>${esc(title)} · VYBE.TV</title>
-  <meta name="theme-color" content="#120d16" />
+  <meta name="theme-color" content="#0a0a0a" />
   <link rel="icon" href="/icons/favicon.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="/style.css" />
 </head>

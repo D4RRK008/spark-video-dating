@@ -67,6 +67,18 @@
     .cat-ic { font-size: 26px; width: 36px; text-align: center; }
     .pill18 { font-size: 10px; font-weight: 700; background: var(--accent); color: #fff; border-radius: 6px; padding: 1px 5px; vertical-align: 2px; }
     .danger-text { color: #ff6b7d; }
+    .set-box { background: #101010; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .set-box h3 { margin: 0; }
+    .set-box label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); flex: 1; }
+    .set-box label.row { flex-direction: row; align-items: center; flex: none; }
+    .set-box textarea { resize: vertical; }
+    .set-box .rows { display: flex; flex-direction: column; gap: 8px; }
+    .set-row { display: flex; gap: 6px; align-items: center; }
+    .set-row input { min-width: 0; flex: 1; padding-left: 8px; padding-right: 8px; }
+    .set-row input.w-num { flex: 0 0 84px; }
+    .set-box input[type=color] { width: 44px; height: 34px; padding: 0; border: none; background: none; }
+    .swatch { padding: 8px 14px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 13px; }
+    .ok-text { color: var(--ok); }
   </style>
 </head>
 <body>
@@ -89,6 +101,7 @@
         <button data-tab="photos">Photos<span class="n" id="n-photos"></span></button>
         <button data-tab="users">Users</button>
         <button data-tab="cats">Categories</button>
+        <button data-tab="site">Site</button>
       </div>
       <div class="row between"><span id="stats" class="stats"></span><button id="reload" class="ghost small-btn">Refresh</button></div>
 
@@ -118,6 +131,58 @@
         </form>
         <div class="row" style="gap:6px;flex-wrap:wrap" id="cat-filter"></div>
         <div id="cat-list" class="stack"></div>
+      </div>
+      <div id="tab-site" class="tab stack hidden">
+        <p class="muted small">Edit the app without touching code. Each box saves on its own and shows in the app straight away (people may need to refresh). "Reset" puts that box back to the original.</p>
+
+        <form class="set-box stack" data-sec="text">
+          <div class="row between"><h3>Text</h3><button type="button" class="ghost small-btn" data-reset>Reset</button></div>
+          <label>App name (logo) <input name="appName" maxlength="24" /></label>
+          <label>Tagline (sign-up page heading) <input name="tagline" maxlength="80" /></label>
+          <label>Sign-up intro <textarea name="intro" maxlength="200" rows="2"></textarea></label>
+          <label>Home screen text <textarea name="home" maxlength="200" rows="2"></textarea></label>
+          <label>Announcement banner (top of every screen; leave empty for none) <input name="banner" maxlength="200" /></label>
+          <label>Community rules (one per line) <textarea name="rules" rows="6"></textarea></label>
+          <p class="muted small" id="fixed-rules"></p>
+          <p class="set-msg small"></p><button class="primary">Save text</button>
+        </form>
+
+        <form class="set-box stack" data-sec="theme">
+          <div class="row between"><h3>Colours</h3><button type="button" class="ghost small-btn" data-reset>Reset</button></div>
+          <div class="row"><label class="row" style="gap:8px">Main <input type="color" name="accent" /></label>
+            <label class="row" style="gap:8px">Second <input type="color" name="accent2" /></label>
+            <span class="swatch" id="swatch">Start matching</span></div>
+          <p class="set-msg small"></p><button class="primary">Save colours</button>
+        </form>
+
+        <form class="set-box stack" data-sec="packages">
+          <div class="row between"><h3>Token packages</h3><button type="button" class="ghost small-btn" data-reset>Reset</button></div>
+          <p class="muted small">What people pay for tokens (USD). Checkout always charges the price shown here. Tag is optional, e.g. "Popular".</p>
+          <div class="rows" id="pkg-rows"></div>
+          <button type="button" class="ghost small-btn" id="pkg-add">+ Add package</button>
+          <p class="set-msg small"></p><button class="primary">Save packages</button>
+        </form>
+
+        <form class="set-box stack" data-sec="gifts">
+          <div class="row between"><h3>Gifts</h3><button type="button" class="ghost small-btn" data-reset>Reset</button></div>
+          <p class="muted small">Emoji, name and price in tokens. Removing a gift hides it; gifts already sent still show in messages.</p>
+          <div class="rows" id="gift-rows"></div>
+          <button type="button" class="ghost small-btn" id="gift-add">+ Add gift</button>
+          <p class="set-msg small"></p><button class="primary">Save gifts</button>
+        </form>
+
+        <form class="set-box stack" data-sec="premium">
+          <div class="row between"><h3>Premium</h3><button type="button" class="ghost small-btn" data-reset>Reset</button></div>
+          <div class="row"><label>Price (tokens) <input type="number" name="tokens" min="1" max="100000" /></label><label>Length (days) <input type="number" name="days" min="1" max="365" /></label></div>
+          <p class="set-msg small"></p><button class="primary">Save Premium</button>
+        </form>
+
+        <form class="set-box stack" data-sec="live">
+          <div class="row between"><h3>Live streaming</h3><button type="button" class="ghost small-btn" data-reset>Reset</button></div>
+          <label>Viewers per stream (1–50) <input type="number" name="maxViewers" min="1" max="50" /></label>
+          <p class="muted small">Video goes from the streamer's phone to every viewer, so more than 10–15 needs a strong upload.</p>
+          <p class="set-msg small"></p><button class="primary">Save</button>
+        </form>
       </div>
       <div id="tab-users" class="tab stack hidden">
         <div class="row"><input id="user-q" placeholder="Search by email, name or ID" style="flex:1" /><button id="user-go" class="primary">Search</button></div>
@@ -207,7 +272,64 @@
       if (tab === 'photos') return loadPhotos();
       if (tab === 'users') return $('user-detail').classList.contains('hidden') ? searchUsers() : null;
       if (tab === 'cats') return loadCats();
+      if (tab === 'site') return loadSite();
     }
+
+    // ---- Site settings ----
+    let site = null;
+    const box = sec => document.querySelector(`.set-box[data-sec="${sec}"]`);
+    function rowEl(html) { const d = document.createElement('div'); d.className = 'set-row'; d.innerHTML = html; d.querySelector('[data-del]').onclick = () => d.remove(); return d; }
+    function pkgRow(p = {}) {
+      const d = rowEl(`<input data-k="tokens" type="number" min="1" placeholder="Tokens" aria-label="Tokens" class="w-num"><span class="muted small">for $</span><input data-k="price" type="number" min="0.5" step="0.01" placeholder="9.99" aria-label="Price" class="w-num"><input data-k="tag" maxlength="16" placeholder="Tag" aria-label="Tag"><button type="button" class="ghost small-btn danger-text" data-del aria-label="Remove">✕</button>`);
+      d.dataset.id = p.id || '';
+      d.querySelector('[data-k=tokens]').value = p.tokens ?? ''; d.querySelector('[data-k=price]').value = p.priceCents ? (p.priceCents / 100).toFixed(2) : ''; d.querySelector('[data-k=tag]').value = p.tag || '';
+      return d;
+    }
+    function giftRow(g = {}) {
+      const d = rowEl(`<input data-k="icon" maxlength="16" placeholder="🎁" style="width:52px;text-align:center" aria-label="Emoji"><input data-k="name" maxlength="24" placeholder="Name" aria-label="Name"><input data-k="tokens" type="number" min="1" placeholder="Tokens" style="width:90px" aria-label="Price in tokens"><button type="button" class="ghost small-btn danger-text" data-del aria-label="Remove">✕</button>`);
+      d.dataset.id = g.id || '';
+      d.querySelector('[data-k=icon]').value = g.icon || ''; d.querySelector('[data-k=name]').value = g.name || ''; d.querySelector('[data-k=tokens]').value = g.tokens ?? '';
+      return d;
+    }
+    function fillSite() {
+      const t = box('text');
+      for (const k of ['appName', 'tagline', 'intro', 'home', 'banner']) t.elements[k].value = site.text[k] || '';
+      t.elements.rules.value = site.text.rules.join('\n');
+      $('fixed-rules').textContent = `Always shown too: "${site.fixedRules.first}" first and "${site.fixedRules.last}" last.`;
+      box('theme').elements.accent.value = site.theme.accent; box('theme').elements.accent2.value = site.theme.accent2; swatch();
+      $('pkg-rows').replaceChildren(...site.packages.map(pkgRow));
+      $('gift-rows').replaceChildren(...site.gifts.filter(g => !g.hidden).map(giftRow));
+      box('premium').elements.tokens.value = site.premium.tokens; box('premium').elements.days.value = site.premium.days;
+      box('live').elements.maxViewers.value = site.live.maxViewers;
+      document.querySelectorAll('.set-box .set-msg').forEach(m => { m.textContent = ''; m.className = 'set-msg small'; });
+    }
+    function swatch() { const e = box('theme').elements; $('swatch').style.background = `linear-gradient(135deg, ${e.accent.value}, ${e.accent2.value})`; }
+    async function loadSite() { site = await json('GET', '/admin/settings'); fillSite(); }
+    function readSection(sec) {
+      const f = box(sec), e = f.elements;
+      if (sec === 'text') return { appName: e.appName.value, tagline: e.tagline.value, intro: e.intro.value, home: e.home.value, banner: e.banner.value, rules: e.rules.value.split('\n') };
+      if (sec === 'theme') return { accent: e.accent.value, accent2: e.accent2.value };
+      if (sec === 'packages') return [...$('pkg-rows').children].map(r => ({ id: r.dataset.id || undefined, tokens: Number(r.querySelector('[data-k=tokens]').value), price: r.querySelector('[data-k=price]').value, tag: r.querySelector('[data-k=tag]').value }));
+      if (sec === 'gifts') return [...$('gift-rows').children].map(r => ({ id: r.dataset.id || undefined, icon: r.querySelector('[data-k=icon]').value, name: r.querySelector('[data-k=name]').value, tokens: Number(r.querySelector('[data-k=tokens]').value) }));
+      if (sec === 'premium') return { tokens: Number(e.tokens.value), days: Number(e.days.value) };
+      if (sec === 'live') return { maxViewers: Number(e.maxViewers.value) };
+    }
+    function setMsg(sec, text, good) { const m = box(sec).querySelector('.set-msg'); m.textContent = text; m.className = 'set-msg small ' + (good ? 'ok-text' : 'error'); }
+    document.querySelectorAll('.set-box').forEach(f => {
+      const sec = f.dataset.sec;
+      f.onsubmit = async e => {
+        e.preventDefault();
+        try { site[sec] = (await json('PUT', `/admin/settings/${sec}`, readSection(sec))).value; fillSite(); setMsg(sec, 'Saved ✓', true); }
+        catch (err) { setMsg(sec, err.message); }
+      };
+      f.querySelector('[data-reset]').onclick = async () => {
+        if (!confirm('Put this back to the original?')) return;
+        try { site[sec] = (await json('DELETE', `/admin/settings/${sec}`)).value; fillSite(); setMsg(sec, 'Reset ✓', true); } catch (err) { setMsg(sec, err.message); }
+      };
+    });
+    box('theme').addEventListener('input', swatch);
+    $('pkg-add').onclick = () => $('pkg-rows').appendChild(pkgRow());
+    $('gift-add').onclick = () => $('gift-rows').appendChild(giftRow());
 
     // ---- Categories ----
     let catData = { categories: [], groups: [] }, catEditing = null, catGroup = '';
@@ -498,7 +620,7 @@
     $('logout').onclick = () => lock();
     // /admin.html#reports (etc.) opens that tab, e.g. from the app's account menu.
     const startTab = location.hash.slice(1);
-    if (['ids', 'reports', 'photos', 'users', 'cats'].includes(startTab)) {
+    if (['ids', 'reports', 'photos', 'users', 'cats', 'site'].includes(startTab)) {
       tab = startTab;
       document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
       document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hidden', x.id !== 'tab-' + tab));

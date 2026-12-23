@@ -7,7 +7,7 @@ const path = require('path');
 const { Server } = require('socket.io');
 const fs = require('fs');
 const crypto = require('crypto');
-const { q, transaction, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
+const { db: sqlite, q, transaction, hashPassword, verifyPassword, createSession, userIdForToken, deleteSession } = require('./db');
 const ageCheck = require('./agecheck');
 const idstore = require('./idstore');
 const ALL_CATEGORIES = require('./categories');
@@ -51,6 +51,8 @@ const BANNED_THEMES = new RegExp('\\b(' + [
   'drunk', 'drugged', 'drugs?', 'roofie', 'asleep', 'sleeping', 'unconscious', 'passed out', 'hypno(sis|tized)?',
   'scat', 'poop', 'feces', 'faeces', 'shit', 'vomit', 'puke', 'blood', 'bloody', 'gore', 'snuff', 'necro(philia)?', 'corpse', 'dead', 'killing', 'murder',
 ].join('|') + ')\\b', 'i');
+const SITE = require('./settings');
+SITE.init(sqlite, text => BANNED_THEMES.test(text));
 const categoryById = id => CATEGORIES.find(c => c.id === id);
 
 // ---- AI face age check (AGE_CHECK=off to disable) ----------------------------
@@ -145,7 +147,10 @@ app.use(express.json({ limit: '10kb' }));
 app.get('/healthz', (req, res) => res.send('ok'));
 
 // SITE_BANNER (e.g. on the staging service) shows a strip across the top of every page.
-app.get('/api/site', (req, res) => res.json({ banner: process.env.SITE_BANNER || '', supportEmail: legal.settings().email }));
+app.get('/api/site', (req, res) => {
+  const { text, theme } = SITE.get();
+  res.json({ banner: text.banner, supportEmail: legal.settings().email, text: { ...text, rules: SITE.rules() }, theme });
+});
 
 // Contact and legal pages (see legal.js for the Render settings they use).
 legal.routes(app);
@@ -530,7 +535,7 @@ app.post('/api/tokens/buy', requireAuth, async (req, res) => {
   }
 });
 
-const giftById = id => GIFTS.find(g => g.id === id);
+const giftById = id => GIFTS.find(g => g.id === id && !g.hidden); // hidden (removed) gifts can't be sent
 const giftLabel = g => `${g.icon} ${g.name}`;
 
 // Send a gift: moves the tokens all-or-nothing. Returns false if the sender can't afford it.
@@ -792,6 +797,20 @@ app.post('/admin/users/:id/premium', requireAdmin, (req, res) => {
   if (!(days >= 0 && days <= 3650)) return res.status(400).json({ error: 'days must be 0 to 3650' });
   if (days === 0) q.endPremium.run(id); else q.extendPremium.run(days, id);
   res.json({ ok: true, premiumUntil: q.userById.get(id).premium_until });
+});
+
+// ---- Site settings (Moderation page → Site) ------------------------------------------------
+app.get('/admin/settings', requireAdmin, (req, res) => res.json({ ...SITE.get(), fixedRules: SITE.FIXED_RULES, provider: payments.PROVIDER }));
+app.put('/admin/settings/:section', requireAdmin, (req, res) => {
+  try {
+    const value = SITE.save(req.params.section, req.body);
+    console.log(`[moderation] site settings: ${req.params.section} updated`);
+    res.json({ ok: true, value });
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.delete('/admin/settings/:section', requireAdmin, (req, res) => {
+  try { res.json({ ok: true, value: SITE.reset(req.params.section) }); console.log(`[moderation] site settings: ${req.params.section} reset`); }
+  catch (e) { res.status(400).json({ error: e.message }); }
 });
 
 // ---- Categories (Moderation page) ----------------------------------------------------------
@@ -1330,10 +1349,9 @@ io.on('connection', socket => {
 });
 
 // ---- Live streaming -------------------------------------------------------------------
-// One streamer, up to LIVE_MAX_VIEWERS viewers. Video goes straight from the streamer's browser to each viewer
+// One streamer, up to SITE.maxViewers() viewers (Site settings; LIVE_MAX_VIEWERS is the default). Video goes straight from the streamer's browser to each viewer
 // (WebRTC, one connection per viewer), so it costs nothing to run but each stream is capped. For big audiences,
 // swap this for a streaming service (an SFU such as LiveKit or Cloudflare Calls).
-const LIVE_MAX_VIEWERS = Math.max(1, Math.min(50, parseInt(process.env.LIVE_MAX_VIEWERS, 10) || 10));
 const streams = new Map(); // streamerId -> { id, title, category, startedAt, socket, viewers: Map(socketId -> { socket, userId }), banned: Set }
 const liveNs = io.of('/live');
 const room = id => `live:${id}`;
@@ -1341,7 +1359,7 @@ const room = id => `live:${id}`;
 function liveSummary(st, forUserId) {
   const u = q.userById.get(st.id);
   return { id: st.id, title: st.title, category: categoryById(st.category), startedAt: st.startedAt,
-    viewers: st.viewers.size, maxViewers: LIVE_MAX_VIEWERS, full: st.viewers.size >= LIVE_MAX_VIEWERS,
+    viewers: st.viewers.size, maxViewers: SITE.maxViewers(), full: st.viewers.size >= SITE.maxViewers(),
     streamer: u ? publicProfile(u) : null, mine: st.id === forUserId };
 }
 function endStream(streamerId, reason = 'ended') {
@@ -1423,7 +1441,7 @@ liveNs.on('connection', socket => {
     if (id === userId) return reply({ ok: false, error: "That's your own stream." });
     if (st.banned.has(userId) || q.blockedEither.get(userId, id, id, userId)) return reply({ ok: false, error: "You can't watch this stream." });
     if (categoryById(st.category)?.explicit && !data?.consent) return reply({ ok: false, error: 'Please confirm the 18+ rules first.' });
-    if (st.viewers.size >= LIVE_MAX_VIEWERS) return reply({ ok: false, error: 'This stream is full right now. Try again soon.' });
+    if (st.viewers.size >= SITE.maxViewers()) return reply({ ok: false, error: 'This stream is full right now. Try again soon.' });
     leaveStream(socket);
     st.viewers.set(socket.id, { socket, userId });
     socket.data.watching = id;

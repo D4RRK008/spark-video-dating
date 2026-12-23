@@ -3,13 +3,31 @@ const $ = id => document.getElementById(id);
 
 // STUN/TURN servers come from the server (/api/ice), configured with environment variables.
 let ICE = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
-fetch('/api/site').then(r => r.json()).then(({ banner }) => {
+// Text, colours and rules the owner edits on the Moderation page (Site tab).
+fetch('/api/site').then(r => r.json()).then(applySite).catch(() => {});
+function applySite({ banner, text, theme } = {}) {
+  if (theme?.accent) {
+    document.documentElement.style.setProperty('--accent', theme.accent);
+    document.documentElement.style.setProperty('--accent2', theme.accent2 || theme.accent);
+  }
+  if (text) {
+    document.title = `${text.appName} · ${text.tagline}`;
+    document.querySelectorAll('.logo').forEach(l => { if (l.firstChild?.nodeType === 3) l.firstChild.textContent = text.appName; });
+    const h = document.querySelector('#auth h1'); if (h) h.textContent = text.tagline;
+    const i = document.querySelector('#auth h1 + p'); if (i) i.textContent = text.intro;
+    const w = document.querySelector('.hero-text.when-off'); if (w) w.textContent = text.home;
+    for (const ul of document.querySelectorAll('.site-rules')) {
+      ul.innerHTML = '';
+      for (const r of text.rules || []) { const li = document.createElement('li'); li.textContent = r; ul.appendChild(li); }
+    }
+  }
   if (!banner) return;
   const b = document.createElement('div');
   b.className = 'site-banner';
   b.textContent = banner;
   document.body.prepend(b);
-}).catch(() => {});
+  document.body.classList.add('has-banner');
+}
 fetch('/api/ice').then(r => r.json()).then(c => { ICE = c; }).catch(() => {});
 
 let me = null;
@@ -802,7 +820,7 @@ let giftTarget = null; // 'video', or a user id for a conversation
 // onPick(gift) sends it; without onPick the grid is just a price list.
 function renderGiftGrid(box, onPick) {
   box.innerHTML = '';
-  for (const g of options.gifts || []) {
+  for (const g of (options.gifts || []).filter(g => !g.hidden)) {
     const b = document.createElement(onPick ? 'button' : 'div');
     if (onPick) { b.type = 'button'; b.onclick = () => onPick(g, b); }
     b.className = 'gift';

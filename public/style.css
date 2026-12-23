@@ -525,3 +525,5 @@ button.hero-badge:hover { background: rgba(255,255,255,.22); }
 .like-heart { font-size: 54px; line-height: 1; color: var(--accent); }
 .like-actions { justify-content: center; gap: 10px; }
 .like-actions button { flex: 1; padding: 12px; font-size: 16px; }
+
+body.has-banner { padding-top: 22px; }

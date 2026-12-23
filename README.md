@@ -28,6 +28,20 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - **⋯** in a conversation: view profile, report (moderators can read the conversation), or unmatch (blocks for good).
 - Limits: messages only between matches, up to 200 an hour per person.
 
+## Site settings (edit the app from the Moderation page)
+Moderation page → **Site** (also in the app's account menu under Admin → Site settings). Each box saves on its own
+and has a Reset button:
+- **Text:** app name (logo), tagline, sign-up intro, home screen text, announcement banner, community rules.
+  "You are 18 or older…" and "Report anyone who looks underage…" are always shown.
+- **Colours:** the main and second accent colours.
+- **Token packages:** tokens, price (USD, $0.50–$999.99) and tag. Checkout charges the price saved here.
+- **Gifts:** emoji, name and token price. Removed gifts are hidden; gifts already sent still show.
+- **Premium:** price in tokens and length in days.
+- **Live streaming:** viewers per stream (1–50).
+
+Settings are stored in the database; `tokens.js`, `gifts.js` and the `SITE_BANNER` / `LIVE_MAX_VIEWERS` env vars
+are only the defaults. Wording from the Terms' off-limits list is refused.
+
 ## Editing categories
 Moderation page → **Categories** (also in the app's account menu under Admin): add, edit, remove and restore the
 categories for video dates and live streams, grouped under sections such as Chat, Bodies, Kinks & fetishes and

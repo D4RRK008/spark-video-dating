@@ -118,10 +118,14 @@ const validators = {
   live(v) { return { maxViewers: int(v.maxViewers, 1, 50, 'Viewers per stream') }; },
 };
 
+// Check a section without saving it (the assistant's proposals). Throws Error with a message if a value is wrong.
+function validate(section, value) {
+  if (!validators[section]) throw new Error('Unknown setting.');
+  return validators[section](value || {});
+}
 // Save one section; throws Error with a message for the owner if a value is wrong.
 function save(section, value) {
-  if (!validators[section]) throw new Error('Unknown setting.');
-  const clean = validators[section](value || {});
+  const clean = validate(section, value);
   db.prepare(`INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`)
     .run(section, JSON.stringify(clean));
   current[section] = clean;
@@ -139,4 +143,4 @@ function reset(section) {
   return current[section];
 }
 
-module.exports = { init, get, save, reset, rules, maxViewers, FIXED_RULES };
+module.exports = { init, get, validate, save, reset, rules, maxViewers, FIXED_RULES };

@@ -79,6 +79,16 @@
     .set-box input[type=color] { width: 44px; height: 34px; padding: 0; border: none; background: none; }
     .swatch { padding: 8px 14px; border-radius: 10px; color: #fff; font-weight: 700; font-size: 13px; }
     .ok-text { color: var(--ok); }
+    .helper-chat { display: flex; flex-direction: column; gap: 8px; min-height: 260px; max-height: 60vh; overflow-y: auto; padding: 4px 2px; }
+    .h-msg { max-width: 88%; padding: 9px 12px; border-radius: 14px; background: #1c1c1c; white-space: pre-wrap; line-height: 1.4; }
+    .h-msg.me { align-self: flex-end; background: var(--accent); color: #fff; }
+    .h-msg.wait { color: var(--muted); font-style: italic; }
+    .h-msg.err { background: #2a0008; color: #ff9aa7; }
+    .h-prop { align-self: stretch; border: 1px solid var(--accent); border-radius: 12px; padding: 10px 12px; background: rgba(255,26,60,.07); display: flex; flex-direction: column; gap: 8px; }
+    .h-prop.done { border-color: var(--line); background: #121212; }
+    .h-prop .h-sum { font-weight: 600; }
+    .h-res:empty { display: none; }
+    .helper-off { background: #101010; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
   </style>
 </head>
 <body>
@@ -102,6 +112,7 @@
         <button data-tab="users">Users</button>
         <button data-tab="cats">Categories</button>
         <button data-tab="site">Site</button>
+        <button data-tab="helper">✨ Helper</button>
       </div>
       <div class="row between"><span id="stats" class="stats"></span><button id="reload" class="ghost small-btn">Refresh</button></div>
 
@@ -131,6 +142,17 @@
         </form>
         <div class="row" style="gap:6px;flex-wrap:wrap" id="cat-filter"></div>
         <div id="cat-list" class="stack"></div>
+      </div>
+      <div id="tab-helper" class="tab stack hidden">
+        <div id="helper-off" class="helper-off hidden"><b>The helper is off.</b><p class="muted small">Add an Anthropic API key called <code>ANTHROPIC_API_KEY</code> in Render (Environment) to turn it on.</p></div>
+        <div id="helper-chat" class="helper-chat">
+          <div class="h-msg bot">Hi! Tell me what to change, e.g. "make roses cost 8 tokens", "add a banner for the weekend sale" or "add a Fire play category to Extreme". I'll suggest the change and you tap <b>Apply</b> to save it.</div>
+        </div>
+        <form id="helper-form" class="row">
+          <input id="helper-input" placeholder="Ask the helper…" maxlength="2000" autocomplete="off" style="flex:1" />
+          <button class="primary" id="helper-send">Send</button>
+        </form>
+        <div class="row between"><span class="muted small">Nothing is saved until you tap Apply.</span><button type="button" class="ghost small-btn" id="helper-new">New chat</button></div>
       </div>
       <div id="tab-site" class="tab stack hidden">
         <p class="muted small">Edit the app without touching code. Each box saves on its own and shows in the app straight away (people may need to refresh). "Reset" puts that box back to the original.</p>
@@ -273,7 +295,60 @@
       if (tab === 'users') return $('user-detail').classList.contains('hidden') ? searchUsers() : null;
       if (tab === 'cats') return loadCats();
       if (tab === 'site') return loadSite();
+      if (tab === 'helper') return loadHelper();
     }
+
+    // ---- Helper (Claude) ----
+    let helperConvo = null, helperBusy = false;
+    async function loadHelper() {
+      const { enabled } = await json('GET', '/admin/assistant');
+      $('helper-off').classList.toggle('hidden', enabled);
+      $('helper-form').classList.toggle('hidden', !enabled);
+    }
+    function helperMsg(text, who) {
+      const d = document.createElement('div'); d.className = 'h-msg ' + who; d.textContent = text;
+      $('helper-chat').appendChild(d); d.scrollIntoView({ block: 'end', behavior: 'smooth' }); return d;
+    }
+    async function applyProposal(p) {
+      const enc = encodeURIComponent;
+      if (p.kind === 'settings') return json('PUT', `/admin/settings/${enc(p.section)}`, p.payload);
+      if (p.action === 'add') return json('POST', '/admin/categories', p.payload);
+      if (p.action === 'edit') return json('PUT', `/admin/categories/${enc(p.id)}`, p.payload);
+      if (p.action === 'remove') return json('DELETE', `/admin/categories/${enc(p.id)}`);
+      if (p.action === 'restore') return json('PUT', `/admin/categories/${enc(p.id)}`, { hidden: false });
+    }
+    function proposalCard(p) {
+      const d = document.createElement('div'); d.className = 'h-prop';
+      d.innerHTML = '<div class="h-sum"></div><div class="row"><button class="primary small-btn" data-a="apply">Apply</button><button class="ghost small-btn" data-a="skip">Discard</button></div><p class="small h-res"></p>';
+      d.querySelector('.h-sum').textContent = (p.kind === 'settings' ? `Site → ${p.section}: ` : 'Category: ') + p.summary;
+      const res = d.querySelector('.h-res');
+      d.querySelector('[data-a=apply]').onclick = async e => {
+        e.target.disabled = true;
+        try { await applyProposal(p); d.classList.add('done'); res.textContent = 'Applied ✓'; res.className = 'small h-res ok-text'; d.querySelector('.row').remove(); }
+        catch (err) { e.target.disabled = false; res.textContent = err.message; res.className = 'small h-res error'; }
+      };
+      d.querySelector('[data-a=skip]').onclick = () => { d.classList.add('done'); res.textContent = 'Discarded'; res.className = 'small h-res muted'; d.querySelector('.row').remove(); };
+      $('helper-chat').appendChild(d); d.scrollIntoView({ block: 'end' });
+    }
+    $('helper-form').onsubmit = async e => {
+      e.preventDefault();
+      const text = $('helper-input').value.trim();
+      if (!text || helperBusy) return;
+      helperBusy = true; $('helper-send').disabled = true; $('helper-input').value = '';
+      helperMsg(text, 'me');
+      const wait = helperMsg('Thinking…', 'bot wait');
+      try {
+        const out = await json('POST', '/admin/assistant', { conversationId: helperConvo, message: text });
+        helperConvo = out.conversationId;
+        wait.remove(); helperMsg(out.reply, 'bot');
+        out.proposals.forEach(proposalCard);
+      } catch (err) { wait.remove(); helperMsg(err.message, 'bot err'); }
+      helperBusy = false; $('helper-send').disabled = false; $('helper-input').focus();
+    };
+    $('helper-new').onclick = () => {
+      helperConvo = null;
+      $('helper-chat').replaceChildren($('helper-chat').firstElementChild);
+    };
 
     // ---- Site settings ----
     let site = null;
@@ -620,7 +695,7 @@
     $('logout').onclick = () => lock();
     // /admin.html#reports (etc.) opens that tab, e.g. from the app's account menu.
     const startTab = location.hash.slice(1);
-    if (['ids', 'reports', 'photos', 'users', 'cats', 'site'].includes(startTab)) {
+    if (['ids', 'reports', 'photos', 'users', 'cats', 'site', 'helper'].includes(startTab)) {
       tab = startTab;
       document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
       document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hidden', x.id !== 'tab-' + tab));

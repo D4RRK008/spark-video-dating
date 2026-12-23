@@ -42,6 +42,17 @@ and has a Reset button:
 Settings are stored in the database; `tokens.js`, `gifts.js` and the `SITE_BANNER` / `LIVE_MAX_VIEWERS` env vars
 are only the defaults. Wording from the Terms' off-limits list is refused.
 
+## Admin helper (Claude)
+Moderation page → **✨ Helper** (also in the app's account menu). Type what you want changed, e.g. "make roses cost
+8 tokens", "add a banner for the weekend sale" or "add a Fire play category to Extreme". The helper reads the current
+settings and categories and proposes changes; **nothing is saved until you tap Apply** on each one, and the same checks
+as the Site and Categories tabs apply (off-limits themes are refused). It can't change code, users, payouts or payments.
+
+Setup: create an API key at console.anthropic.com (add a few dollars of credit), then in Render add
+`ANTHROPIC_API_KEY` to the service's Environment. Without it the tab says the helper is off. Uses Claude Opus 5.6 by
+default (`ASSISTANT_MODEL` to change); each message usually costs a few cents. Anthropic keeps API requests for up to
+30 days. Chats are kept in memory for an hour and aren't stored.
+
 ## Editing categories
 Moderation page → **Categories** (also in the app's account menu under Admin): add, edit, remove and restore the
 categories for video dates and live streams, grouped under sections such as Chat, Bodies, Kinks & fetishes and

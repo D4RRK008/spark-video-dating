@@ -813,6 +813,33 @@ app.delete('/admin/settings/:section', requireAdmin, (req, res) => {
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 
+// ---- Admin helper (Claude) ------------------------------------------------------------------
+const assistant = require('./assistant');
+const adminCategoryList = () => q.categoriesAll.all().map(r => ({ id: r.id, icon: r.icon, name: r.name, description: r.description, group: r.grp, explicit: !!r.explicit, hidden: !!r.hidden }));
+app.get('/admin/assistant', requireAdmin, (req, res) => res.json({ enabled: assistant.enabled() }));
+app.post('/admin/assistant', requireAdmin, async (req, res) => {
+  const text = String(req.body?.message || '').trim();
+  if (!text) return res.status(400).json({ error: 'Type a message.' });
+  try {
+    const out = await assistant.chat({
+      settings: SITE,
+      categories: adminCategoryList,
+      checkCategory: categoryInput,
+      stats: () => ({ inVideoNow: live.size, waitingForMatch: queue.length, liveStreams: streams.size,
+        idChecksWaiting: q.pendingIdChecks.all().length, openReports: q.openReportCount.get().n, photosWaiting: q.pendingPhotoCount.get().n }),
+    }, req.body?.conversationId, text);
+    res.json(out);
+  } catch (e) {
+    console.error('[assistant]', e.status || '', e.message);
+    const msg = e.status === 503 ? e.message
+      : e.status === 401 ? 'The Anthropic API key in Render is not valid.'
+      : e.status === 429 ? 'The helper is busy (rate limit). Try again in a minute.'
+      : e.status === 400 && /credit|billing/i.test(e.message) ? 'Your Anthropic account is out of credit. Add credit at console.anthropic.com.'
+      : 'The helper had a problem. Try again.';
+    res.status(e.status === 503 ? 503 : 502).json({ error: msg });
+  }
+});
+
 // ---- Categories (Moderation page) ----------------------------------------------------------
 function categoryInput(body) {
   const icon = String(body.icon ?? '').trim().slice(0, 16);

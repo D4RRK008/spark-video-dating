@@ -701,7 +701,6 @@ app.delete('/api/account', requireAuth, (req, res) => {
   const pendingId = q.latestIdCheck.get(req.user.id);
   if (pendingId) idstore.remove(pendingId.id);
   dropInbox(req.user.id);
-  POSTS.deleteFilesFor(req.user.id);
   q.deleteUser.run(req.user.id); // cascades to sessions, likes, blocks, messages, age checks, id checks
   deleteReviewPhoto(req.user.id);
   fs.rmSync(photoFile(req.user.id), { force: true });
@@ -738,7 +737,7 @@ app.post('/admin/users/:id/tokens', requireAdmin, (req, res) => {
 app.get('/admin/summary', requireAdmin, (req, res) => {
   res.json({
     idChecks: q.pendingIdChecks.all().length, reports: q.openReportCount.get().n,
-    photos: q.pendingPhotoCount.get().n, posts: POSTS.pendingCount(), online: live.size, waiting: queue.length,
+    photos: q.pendingPhotoCount.get().n, online: live.size, waiting: queue.length,
   });
 });
 
@@ -814,12 +813,6 @@ app.delete('/admin/settings/:section', requireAdmin, (req, res) => {
   catch (e) { res.status(400).json({ error: e.message }); }
 });
 
-// ---- Posts: photos and videos for sale ----------------------------------------------------
-const POSTS = require('./posts').setup({
-  app, db: sqlite, q, transaction, requireAuth, requireAdmin, idOk, ageOk, publicProfile, reportUser, dataDir: DATA_DIR,
-  isBanned: text => BANNED_THEMES.test(text), clean, notifyUser,
-});
-
 // ---- Admin helper (Claude) ------------------------------------------------------------------
 const assistant = require('./assistant');
 const adminCategoryList = () => q.categoriesAll.all().map(r => ({ id: r.id, icon: r.icon, name: r.name, description: r.description, group: r.grp, explicit: !!r.explicit, hidden: !!r.hidden }));
@@ -833,7 +826,7 @@ app.post('/admin/assistant', requireAdmin, async (req, res) => {
       categories: adminCategoryList,
       checkCategory: categoryInput,
       stats: () => ({ inVideoNow: live.size, waitingForMatch: queue.length, liveStreams: streams.size,
-        idChecksWaiting: q.pendingIdChecks.all().length, openReports: q.openReportCount.get().n, photosWaiting: q.pendingPhotoCount.get().n, postsWaiting: POSTS.pendingCount() }),
+        idChecksWaiting: q.pendingIdChecks.all().length, openReports: q.openReportCount.get().n, photosWaiting: q.pendingPhotoCount.get().n }),
     }, req.body?.conversationId, text);
     res.json(out);
   } catch (e) {

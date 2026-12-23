@@ -120,7 +120,6 @@
                 <a role="menuitem" href="/admin.html#ids">ID checks</a>
                 <a role="menuitem" href="/admin.html#reports">Reports</a>
                 <a role="menuitem" href="/admin.html#photos">Photo reviews</a>
-                <a role="menuitem" href="/admin.html#posts">Post reviews</a>
                 <a role="menuitem" href="/admin.html#users">Users &amp; tokens</a>
                 <a role="menuitem" href="/admin.html#cats">Categories</a>
                 <a role="menuitem" href="/admin.html#site">Site settings</a>
@@ -161,26 +160,10 @@
     <nav class="tabbar-app" aria-label="Main">
       <button class="tab-btn active" type="button" aria-current="page"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l8-7 8 7v9a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></svg><span>Home</span></button>
       <button class="tab-btn" id="tile-live" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="2.5"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M5 5a10 10 0 0 0 0 14M19 5a10 10 0 0 1 0 14"/></svg><span>Live</span><span id="live-badge" class="count-badge live-dot hidden"></span></button>
-      <button class="tab-btn" id="tile-posts" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="9" cy="9" r="2"/><path d="M21 16l-5-5-9 9"/></svg><span>Posts</span></button>
       <button class="tab-btn" id="tile-likes" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Likes</span><span id="likes-badge" class="count-badge hidden"></span><span class="hidden" id="tile-likes-sub"></span></button>
       <button class="tab-btn" id="tile-matches" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/></svg><span>Messages</span><span id="unread-badge" class="count-badge hidden"></span><span class="hidden" id="tile-matches-sub"></span></button>
       <button class="tab-btn" id="tile-profile" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg><span>Profile</span><span class="hidden" id="tile-profile-sub"></span></button>
     </nav>
-  </section>
-
-  <!-- Posts: photos and videos for sale -->
-  <section id="posts" class="screen">
-    <div class="card narrow wide posts-card">
-      <div class="row between"><h2 id="posts-title">Posts</h2><button class="ghost small-btn to-menu" type="button">← Menu</button></div>
-      <div class="seg" role="tablist">
-        <button type="button" class="seg-btn active" id="posts-feed-btn">For you</button>
-        <button type="button" class="seg-btn" id="posts-mine-btn">My posts</button>
-      </div>
-      <button type="button" class="primary" id="new-post-btn">＋ New post</button>
-      <p id="posts-note" class="muted small"></p>
-      <div id="posts-list" class="posts-list"></div>
-      <button type="button" class="ghost hidden" id="posts-more">Load more</button>
-    </div>
   </section>
 
   <!-- Category picker -->
@@ -581,27 +564,6 @@
         <button value="cancel" class="ghost" formnovalidate>Cancel</button>
         <button value="go" class="primary" id="golive-start">Start streaming</button>
       </div>
-    </form>
-  </dialog>
-
-  <!-- New post -->
-  <dialog id="post-dialog" class="post-dialog">
-    <form method="dialog" class="stack" id="post-form">
-      <h3>New post</h3>
-      <label class="file-pick" id="post-pick"><input type="file" id="post-file" accept="image/*,video/mp4,video/webm,video/quicktime" hidden />
-        <span id="post-pick-text">📷 Choose a photo or video</span></label>
-      <div id="post-preview" class="post-preview hidden"></div>
-      <label>Caption <textarea id="post-caption" maxlength="500" rows="2" placeholder="Say something about it (optional)"></textarea></label>
-      <label>Price in tokens <input type="number" id="post-price" min="0" max="10000" step="1" value="0" /></label>
-      <p class="muted small" id="post-price-note">0 = free for everyone. Buyers pay once and can view it anytime. You get the tokens.</p>
-      <div class="stack consent-box">
-        <label class="check"><input type="checkbox" class="post-consent" /> <span>I'm in it or I made it, and I own the rights to post and sell it.</span></label>
-        <label class="check"><input type="checkbox" class="post-consent" /> <span>Everyone shown is 18 or older, agreed to be filmed or photographed, and agreed to it being posted and sold here.</span></label>
-        <label class="check"><input type="checkbox" class="post-consent" /> <span>It follows the <a href="/terms" target="_blank">Terms</a> and nothing on the off-limits list is in it. A moderator checks every post first.</span></label>
-      </div>
-      <p id="post-error" class="error small"></p>
-      <div class="progress hidden" id="post-progress"><div></div></div>
-      <div class="row"><button value="cancel" class="ghost" type="submit" formnovalidate>Cancel</button><button class="primary" type="button" id="post-submit" disabled>Post for review</button></div>
     </form>
   </dialog>
 

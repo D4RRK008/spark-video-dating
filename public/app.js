@@ -46,7 +46,6 @@ let options = { interests: [], maxInterests: 5, premium: { tokens: 300, days: 30
 let inbox = null;             // always-on connection for messages, matches and calls
 let callMode = null;          // { role: 'caller'|'callee', partnerId, partner, callId, sent }
 let convo = null;             // the open conversation: { id, partner, oldest, more }
-let reportPostId = null;     // a post being reported
 let reportTarget = null;      // null = the current video partner, or a user id from a conversation
 let pendingIncoming = null;   // { callId, from } shown in the incoming-call dialog
 fetch('/api/options').then(r => r.json()).then(o => { options = o; }).catch(() => {});
@@ -804,8 +803,6 @@ async function renderHistory(history) {
       : h.kind === 'gift_received' ? `${h.note || 'Gift'} from ${who}`
       : h.kind === 'tip_sent' ? `Tip to ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
       : h.kind === 'tip_received' ? `Tip from ${who}${h.note && h.note !== 'Tip' ? ' · ' + h.note.replace('Tip menu: ', '') : ''}`
-      : h.kind === 'post_bought' ? `Unlocked ${h.note || 'a post'} by ${who}`
-      : h.kind === 'post_sold' ? `${who} unlocked your ${h.note || 'post'}`
       : h.kind === 'premium' ? `👑 ${h.note || 'Premium'}`
       : h.note || 'Adjustment';
     const amt = document.createElement('span');
@@ -1654,13 +1651,6 @@ $('report-dialog').addEventListener('close', async () => {
     toast('Thanks. Our moderators will review this. You won\'t see this streamer again.');
     return;
   }
-  if (reportPostId) {
-    const id = reportPostId;
-    reportPostId = null;
-    await api('POST', `/api/posts/${id}/report`, { reason }).catch(() => {});
-    toast("Thanks. Our moderators will review it. You won't see their posts again.");
-    return loadPosts(true);
-  }
   if (reportTarget) {
     const id = reportTarget;
     reportTarget = null;
@@ -1953,216 +1943,3 @@ async function refreshLiveBadge() {
 }
 
 window.addEventListener('beforeunload', () => localStream?.getTracks().forEach(t => t.stop()));
-
-
-// ---- Posts: photos and videos for sale -----------------------------------------------------
-const postsState = { mode: 'feed', creator: null, before: null, maxMb: 60 };
-function openPosts(creator = null) {
-  postsState.mode = 'feed'; postsState.creator = creator;
-  show('posts');
-  $('posts-feed-btn').classList.add('active'); $('posts-mine-btn').classList.remove('active');
-  $('posts-title').textContent = creator ? `Posts by ${creator.name}` : 'Posts';
-  loadPosts(true);
-}
-$('tile-posts').onclick = () => openPosts();
-$('posts-feed-btn').onclick = () => openPosts();
-$('posts-mine-btn').onclick = () => {
-  postsState.mode = 'mine'; postsState.creator = null;
-  $('posts-mine-btn').classList.add('active'); $('posts-feed-btn').classList.remove('active');
-  $('posts-title').textContent = 'My posts';
-  loadPosts(true);
-};
-$('posts-more').onclick = () => loadPosts(false);
-
-async function loadPosts(fresh) {
-  const list = $('posts-list');
-  if (fresh) { postsState.before = null; list.innerHTML = '<p class="muted small">Loading…</p>'; }
-  let data;
-  try {
-    data = postsState.mode === 'mine' ? await api('GET', '/api/posts/mine')
-      : await api('GET', `/api/posts?${new URLSearchParams({ ...(postsState.creator ? { creator: postsState.creator.id } : {}), ...(postsState.before ? { before: postsState.before } : {}) })}`);
-  } catch { list.innerHTML = '<p class="error">Could not load posts.</p>'; return; }
-  if (fresh) list.innerHTML = '';
-  postsState.maxMb = data.maxMb;
-  $('new-post-btn').disabled = !data.canPost;
-  $('posts-note').textContent = data.canPost ? '' : 'Finish your ID check (tap Start matching on Home) to post photos and videos.';
-  for (const p of data.posts) list.appendChild(postCard(p));
-  if (!list.children.length) list.innerHTML = postsState.mode === 'mine'
-    ? '<p class="muted center">You haven\'t posted anything yet.<br>Tap New post to share a photo or video.</p>'
-    : '<p class="muted center">No posts yet. Be the first!</p>';
-  const more = postsState.mode === 'feed' && data.posts.length === 20;
-  $('posts-more').classList.toggle('hidden', !more);
-  if (data.posts.length) postsState.before = data.posts[data.posts.length - 1].id;
-}
-
-function postMedia(p) {
-  const box = document.createElement('div');
-  box.className = 'post-media';
-  if (p.unlocked && p.media) {
-    const el = document.createElement(p.kind === 'video' ? 'video' : 'img');
-    el.src = p.media;
-    if (p.kind === 'video') { el.controls = true; el.playsInline = true; el.preload = 'metadata'; el.setAttribute('controlslist', 'nodownload'); if (p.preview) el.poster = p.preview; }
-    else { el.alt = p.caption || 'Photo'; el.loading = 'lazy'; }
-    el.oncontextmenu = e => e.preventDefault();
-    box.appendChild(el);
-  } else {
-    box.classList.add('locked');
-    if (p.preview) { const bg = document.createElement('div'); bg.className = 'post-blur'; bg.style.backgroundImage = `url("${p.preview}")`; box.appendChild(bg); }
-    const lock = document.createElement('div'); lock.className = 'post-lock';
-    lock.innerHTML = '<div class="lock-ic">🔒</div><div class="lock-kind"></div>';
-    lock.querySelector('.lock-kind').textContent = p.kind === 'video' ? 'Video' : 'Photo';
-    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'primary unlock-btn';
-    btn.textContent = `Unlock for 🪙 ${p.price.toLocaleString()}`;
-    btn.onclick = () => unlockPost(p, btn);
-    lock.appendChild(btn);
-    box.appendChild(lock);
-  }
-  return box;
-}
-
-function postCard(p) {
-  const card = document.createElement('article');
-  card.className = 'post-card';
-  card.dataset.id = p.id;
-  const head = document.createElement('div'); head.className = 'post-head';
-  const av = document.createElement('button'); av.type = 'button'; av.className = 'avatar sm'; setAvatar(av, p.creator || {});
-  const who = document.createElement('button'); who.type = 'button'; who.className = 'post-who';
-  who.textContent = p.creator ? `${p.creator.name}${p.creator.age ? ', ' + p.creator.age : ''}` : 'Someone';
-  if (p.creator && !p.mine) av.onclick = who.onclick = () => openPosts(p.creator);
-  const when = document.createElement('span'); when.className = 'muted small'; when.textContent = timeAgo(p.createdAt);
-  head.append(av, who, when);
-  if (!p.mine) {
-    const rep = document.createElement('button'); rep.type = 'button'; rep.className = 'ghost small-btn post-report'; rep.textContent = 'Report';
-    rep.onclick = () => { reportPostId = p.id; reportTarget = null; reportLive = false; $('reason-sfw').classList.add('hidden'); $('report-dialog').returnValue = ''; $('report-dialog').showModal(); };
-    head.appendChild(rep);
-  }
-  card.appendChild(head);
-  if (p.status && p.status !== 'live') {
-    const st = document.createElement('div'); st.className = 'post-status ' + p.status;
-    st.textContent = p.status === 'pending' ? '⏳ Waiting for review. Only you can see it.' : `✕ Not approved${p.note ? ': ' + p.note : ''}`;
-    card.appendChild(st);
-  }
-  if (p.status !== 'declined') card.appendChild(postMedia(p));
-  if (p.caption) { const c = document.createElement('p'); c.className = 'post-caption'; c.textContent = p.caption; card.appendChild(c); }
-  const foot = document.createElement('div'); foot.className = 'post-foot muted small';
-  foot.textContent = p.price ? `🪙 ${p.price.toLocaleString()}${p.unlocked && !p.mine ? ' · Unlocked' : ''}` : 'Free';
-  if (p.mine && 'sales' in p) foot.textContent += ` · ${p.sales} ${p.sales === 1 ? 'sale' : 'sales'} · earned 🪙 ${p.earned.toLocaleString()}`;
-  if (p.mine) {
-    const del = document.createElement('button'); del.type = 'button'; del.className = 'ghost small-btn danger-text'; del.textContent = 'Delete';
-    del.onclick = async () => {
-      if (!confirm('Delete this post? People who bought it will lose access too.')) return;
-      try { await api('DELETE', `/api/posts/${p.id}`); card.remove(); toast('Post deleted.'); } catch (e) { toast(e.message); }
-    };
-    foot.appendChild(del);
-  }
-  card.appendChild(foot);
-  return card;
-}
-
-async function unlockPost(p, btn) {
-  if (!confirm(`Unlock this ${p.kind} for ${p.price.toLocaleString()} tokens?`)) return;
-  btn.disabled = true;
-  try {
-    const out = await api('POST', `/api/posts/${p.id}/unlock`);
-    setBalance(out.balance);
-    const card = btn.closest('.post-card');
-    card.replaceWith(postCard(out.post));
-    toast('Unlocked 🔓');
-  } catch (e) {
-    btn.disabled = false;
-    if (e.status === 402) { if (confirm("You don't have enough tokens. Buy some now?")) openTokens(); }
-    else toast(e.message);
-  }
-}
-
-// New post: photos are re-encoded as JPEG in the browser (max 2048px; this also strips location data);
-// a tiny blurred preview is made from the photo or a video frame, so locked posts show a hint and nothing more.
-let postFile = null, postPreviewBlob = null, postImageBlob = null;
-const canvasToJpeg = (c, qual) => new Promise(r => c.toBlob(r, 'image/jpeg', qual));
-function tinyPreview(src, w, h) {
-  const c = document.createElement('canvas');
-  const scale = 24 / Math.max(w, h);
-  c.width = Math.max(1, Math.round(w * scale)); c.height = Math.max(1, Math.round(h * scale));
-  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
-  return canvasToJpeg(c, 0.6);
-}
-function resetPostForm() {
-  postFile = postPreviewBlob = postImageBlob = null;
-  $('post-file').value = ''; $('post-caption').value = ''; $('post-price').value = '0';
-  $('post-preview').innerHTML = ''; $('post-preview').classList.add('hidden');
-  $('post-pick-text').textContent = '📷 Choose a photo or video';
-  document.querySelectorAll('.post-consent').forEach(x => (x.checked = false));
-  $('post-error').textContent = ''; $('post-progress').classList.add('hidden');
-  updatePostSubmit();
-}
-function updatePostSubmit() {
-  $('post-submit').disabled = !postFile || ![...document.querySelectorAll('.post-consent')].every(x => x.checked);
-}
-document.querySelectorAll('.post-consent').forEach(x => (x.onchange = updatePostSubmit));
-$('new-post-btn').onclick = () => { resetPostForm(); $('post-dialog').showModal(); };
-$('post-file').onchange = async () => {
-  const f = $('post-file').files[0];
-  postFile = postPreviewBlob = postImageBlob = null;
-  $('post-error').textContent = '';
-  const box = $('post-preview'); box.innerHTML = ''; box.classList.add('hidden');
-  if (!f) return updatePostSubmit();
-  const isVideo = f.type.startsWith('video/');
-  if (!isVideo && !f.type.startsWith('image/')) { $('post-error').textContent = 'Choose a photo or a video.'; return updatePostSubmit(); }
-  if (f.size > postsState.maxMb * 1024 * 1024) { $('post-error').textContent = `That file is too big. The limit is ${postsState.maxMb} MB.`; return updatePostSubmit(); }
-  const url = URL.createObjectURL(f);
-  try {
-    if (isVideo) {
-      const v = document.createElement('video'); v.src = url; v.muted = true; v.playsInline = true; v.controls = true; v.preload = 'auto';
-      await new Promise((ok, bad) => { v.onloadeddata = ok; v.onerror = () => bad(new Error('bad')); });
-      v.currentTime = Math.min(1, (v.duration || 2) / 2);
-      await new Promise(ok => { v.onseeked = ok; setTimeout(ok, 1500); });
-      postPreviewBlob = await tinyPreview(v, v.videoWidth || 16, v.videoHeight || 9);
-      box.appendChild(v);
-      postFile = f;
-    } else {
-      const img = new Image(); img.src = url;
-      await img.decode();
-      const scale = Math.min(1, 2048 / Math.max(img.naturalWidth, img.naturalHeight));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.naturalWidth * scale); c.height = Math.round(img.naturalHeight * scale);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      postImageBlob = await canvasToJpeg(c, 0.88);
-      postPreviewBlob = await tinyPreview(img, img.naturalWidth, img.naturalHeight);
-      const shown = new Image(); shown.src = URL.createObjectURL(postImageBlob); box.appendChild(shown);
-      postFile = f;
-    }
-    box.classList.remove('hidden');
-    $('post-pick-text').textContent = isVideo ? '🎬 Change video' : '📷 Change photo';
-  } catch {
-    $('post-error').textContent = isVideo ? "That video can't be played here. Try an MP4." : "That photo couldn't be read. Try a JPEG or PNG.";
-  }
-  updatePostSubmit();
-};
-$('post-submit').onclick = async () => {
-  if (!postFile) return;
-  const meta = new TextEncoder().encode(JSON.stringify({ caption: $('post-caption').value, price: Number($('post-price').value) || 0, consent: true }));
-  const preview = postPreviewBlob ? new Uint8Array(await postPreviewBlob.arrayBuffer()) : new Uint8Array(0);
-  const head = new Uint8Array(4); new DataView(head.buffer).setUint32(0, meta.length);
-  const pHead = new Uint8Array(4); new DataView(pHead.buffer).setUint32(0, preview.length);
-  const body = new Blob([head, meta, pHead, preview, postImageBlob || postFile]);
-  $('post-submit').disabled = true; $('post-error').textContent = '';
-  const bar = $('post-progress'); bar.classList.remove('hidden'); bar.firstElementChild.style.width = '0%';
-  // XMLHttpRequest so we can show upload progress for big videos.
-  const res = await new Promise(resolve => {
-    const x = new XMLHttpRequest();
-    x.open('POST', '/api/posts');
-    x.setRequestHeader('Content-Type', 'application/octet-stream');
-    x.upload.onprogress = e => { if (e.lengthComputable) bar.firstElementChild.style.width = `${Math.round(e.loaded / e.total * 100)}%`; };
-    x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch {} resolve({ ok: x.status < 300, data: d, status: x.status }); };
-    x.onerror = () => resolve({ ok: false, data: { error: 'Upload failed. Check your connection and try again.' } });
-    x.send(body);
-  });
-  if (!res.ok) {
-    bar.classList.add('hidden');
-    $('post-error').textContent = res.data.error || (res.status === 413 ? `That file is too big. The limit is ${postsState.maxMb} MB.` : 'Upload failed.');
-    return updatePostSubmit();
-  }
-  $('post-dialog').close();
-  toast('Posted! A moderator will review it soon.');
-  $('posts-mine-btn').click();
-};

@@ -124,8 +124,7 @@ const pages = {
 
     <h2>6. Tokens, gifts and Premium</h2>
     <ul>
-      <li><b>Tokens</b> are a virtual item you can buy and use inside VYBE.TV to send gifts, unlock posts and buy Premium. They are not money, have no cash value, can't be exchanged for money, and can't be transferred except by sending gifts or unlocking posts.</li>
-      <li><b>Unlocking a post</b> sends its price in tokens to the member who posted it and lets you view it in VYBE.TV for as long as it stays up. Unlocks are final. Posts can be deleted by the poster or removed by us, and you can't download, copy or share them.</li>
+      <li><b>Tokens</b> are a virtual item you can buy and use inside VYBE.TV to send gifts and buy Premium. They are not money, have no cash value, can't be exchanged for money, and can't be transferred except by sending gifts.</li>
       <li><b>Gifts</b> send tokens from you to another member. Gifts are final. Sending a gift doesn't entitle you to anything from the person who receives it.</li>
       <li>Tokens you receive can be spent in VYBE.TV but can't currently be withdrawn as money.</li>
       <li><b>Premium</b> lasts for the period shown when you buy it and does not renew automatically.</li>
@@ -135,13 +134,6 @@ const pages = {
 
     <h2>7. Your content</h2>
     <p>You keep ownership of what you post. You give us permission to store and show your profile (name, age, photo, bio and interests) to other members, and to deliver your messages, so that the service works. You confirm you have the right to post it.</p>
-    <p><b>Posts (photos and videos).</b> Only ID-verified members can post. Every post is reviewed before anyone else can see it, and we may decline or remove any post. By posting you confirm that:</p>
-    <ul>
-      <li>you made it or appear in it, and you own the rights to post and sell it;</li>
-      <li>everyone shown is 18 or older, consented to being photographed or filmed, and consented to it being posted and sold on VYBE.TV, and you can show proof of their age and consent if we ask;</li>
-      <li>it contains nothing on the off-limits list in section 3, no one who didn't agree to appear, and no one's private information.</li>
-    </ul>
-    <p>You give us permission to store your posts and show them to members who can view them (everyone for free posts, buyers for paid ones). Delete a post at any time; people who unlocked it will lose access. Recording, downloading or sharing anyone's posts outside VYBE.TV is not allowed and may get you banned.</p>
 
     <h2>8. Meeting people</h2>
     <p>We don't run criminal background checks, and ID verification doesn't guarantee anyone's identity or intentions. Be careful about sharing personal details and meeting in person. The <b>Safety tips</b> in the app’s main menu can help.</p>

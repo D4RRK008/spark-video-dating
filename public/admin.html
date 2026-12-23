@@ -61,6 +61,12 @@
     .stats { font-size: 13px; color: var(--muted); }
     @media (max-width: 640px) { body { padding: 12px; } .photos, .decide, .photo-review { grid-template-columns: 1fr; }
       .tabbar { gap: 2px; } .tabbar button { padding: 8px 6px; font-size: 13px; } }
+    .cat-form { background: #101010; border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
+    .cat-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; }
+    .cat-row.removed { opacity: .55; }
+    .cat-ic { font-size: 26px; width: 36px; text-align: center; }
+    .pill18 { font-size: 10px; font-weight: 700; background: var(--accent); color: #fff; border-radius: 6px; padding: 1px 5px; vertical-align: 2px; }
+    .danger-text { color: #ff6b7d; }
   </style>
 </head>
 <body>
@@ -82,6 +88,7 @@
         <button data-tab="reports">Reports<span class="n" id="n-reports"></span></button>
         <button data-tab="photos">Photos<span class="n" id="n-photos"></span></button>
         <button data-tab="users">Users</button>
+        <button data-tab="cats">Categories</button>
       </div>
       <div class="row between"><span id="stats" class="stats"></span><button id="reload" class="ghost small-btn">Refresh</button></div>
 
@@ -96,6 +103,21 @@
       <div id="tab-photos" class="tab stack hidden">
         <p class="muted small">New profile photos wait here and only go live once approved. Approve clear photos of the person's own face. Decline nudity, other people, children, screenshots or anything that isn't them.</p>
         <div id="photo-list" class="stack"></div>
+      </div>
+      <div id="tab-cats" class="tab stack hidden">
+        <p class="muted small">The categories people pick for video dates and live streams, grouped under headings (Chat, Bodies, Extreme…). Changes show in the app straight away. Themes on the Terms' off-limits list (minors, incest or step-family, non-consent, animals, drunk, drugged or asleep, scat, blood) can't be added. Extreme categories are always 18+ Explicit.</p>
+        <form id="cat-form" class="cat-form stack">
+          <h3 id="cat-form-title" style="margin:0">Add a category</h3>
+          <div class="row"><input id="cf-icon" placeholder="🔥" maxlength="16" style="width:64px;text-align:center" aria-label="Emoji" />
+            <input id="cf-name" placeholder="Name" maxlength="30" style="flex:1" aria-label="Name" /></div>
+          <input id="cf-desc" placeholder="Short description" maxlength="140" aria-label="Description" />
+          <div class="row"><input id="cf-group" list="cf-groups" placeholder="Section, e.g. Extreme" maxlength="24" style="flex:1" aria-label="Section" /><datalist id="cf-groups"></datalist>
+            <label class="row" style="gap:6px;white-space:nowrap"><input type="checkbox" id="cf-explicit" checked /> 18+ Explicit</label></div>
+          <p id="cf-msg" class="error small"></p>
+          <div class="row"><button class="primary" id="cf-save" type="submit">Add category</button><button class="ghost hidden" id="cf-cancel" type="button">Cancel</button></div>
+        </form>
+        <div class="row" style="gap:6px;flex-wrap:wrap" id="cat-filter"></div>
+        <div id="cat-list" class="stack"></div>
       </div>
       <div id="tab-users" class="tab stack hidden">
         <div class="row"><input id="user-q" placeholder="Search by email, name or ID" style="flex:1" /><button id="user-go" class="primary">Search</button></div>
@@ -175,14 +197,71 @@
       showTab(b.dataset.tab).catch(() => {});
     }));
 
+    let catsNamed = false;
     async function load() {
       await loadSummary();
+      if (!catsNamed) { catsNamed = true; json('GET', '/admin/categories').then(d => d.categories.forEach(c => { CATS[c.id] = `${c.icon} ${c.name}`; })).catch(() => { catsNamed = false; }); }
       $('login').classList.add('hidden'); $('main').classList.remove('hidden'); $('logout').classList.remove('hidden');
       if (tab === 'ids') return loadIds();
       if (tab === 'reports') return loadReports();
       if (tab === 'photos') return loadPhotos();
       if (tab === 'users') return $('user-detail').classList.contains('hidden') ? searchUsers() : null;
+      if (tab === 'cats') return loadCats();
     }
+
+    // ---- Categories ----
+    let catData = { categories: [], groups: [] }, catEditing = null, catGroup = '';
+    const escH = t => String(t ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    async function loadCats() {
+      catData = await json('GET', '/admin/categories');
+      $('cf-groups').innerHTML = catData.groups.map(g => `<option value="${escH(g)}">`).join('');
+      const groups = [...catData.groups, ...(catData.categories.some(c => c.hidden) ? ['Removed'] : [])];
+      if (catGroup && !groups.includes(catGroup)) catGroup = '';
+      $('cat-filter').innerHTML = ['', ...groups].map(g => `<button type="button" class="${g === catGroup ? 'primary' : 'ghost'} small-btn" data-g="${escH(g)}">${escH(g || 'All')}</button>`).join('');
+      $('cat-filter').querySelectorAll('button').forEach(b => (b.onclick = () => { catGroup = b.dataset.g; if (!catEditing) $('cf-group').value = catGroup && catGroup !== 'Removed' ? catGroup : ''; loadCats(); }));
+      const shown = catData.categories.filter(c => catGroup === 'Removed' ? c.hidden : !c.hidden && (!catGroup || c.group === catGroup));
+      $('cat-list').innerHTML = shown.length ? shown.map(c => `
+        <div class="card cat-row${c.hidden ? ' removed' : ''}" data-id="${escH(c.id)}">
+          <div class="cat-ic">${escH(c.icon)}</div>
+          <div style="flex:1;min-width:0"><b>${escH(c.name)}</b>${c.explicit ? ' <span class="pill18">18+</span>' : ''}
+            <div class="muted small">${escH(c.group)} · ${escH(c.description)}</div></div>
+          ${c.hidden ? '<button class="ghost small-btn" data-act="restore">Restore</button>'
+            : '<button class="ghost small-btn" data-act="edit">Edit</button><button class="ghost small-btn danger-text" data-act="remove">Remove</button>'}
+        </div>`).join('') : '<p class="muted">No categories here yet.</p>';
+      $('cat-list').querySelectorAll('button[data-act]').forEach(b => (b.onclick = () => catAction(b.closest('.cat-row').dataset.id, b.dataset.act)));
+    }
+    function catFormReset() {
+      catEditing = null;
+      $('cat-form-title').textContent = 'Add a category'; $('cf-save').textContent = 'Add category'; $('cf-cancel').classList.add('hidden');
+      $('cf-icon').value = ''; $('cf-name').value = ''; $('cf-desc').value = ''; $('cf-group').value = catGroup && catGroup !== 'Removed' ? catGroup : ''; $('cf-explicit').checked = true; $('cf-msg').textContent = '';
+    }
+    async function catAction(id, act) {
+      const c = catData.categories.find(x => x.id === id);
+      try {
+        if (act === 'edit') {
+          catEditing = id;
+          $('cat-form-title').textContent = `Edit ${c.name}`; $('cf-save').textContent = 'Save changes'; $('cf-cancel').classList.remove('hidden');
+          $('cf-icon').value = c.icon; $('cf-name').value = c.name; $('cf-desc').value = c.description; $('cf-group').value = c.group; $('cf-explicit').checked = c.explicit; $('cf-msg').textContent = '';
+          $('cat-form').scrollIntoView({ behavior: 'smooth' }); $('cf-name').focus();
+        } else if (act === 'remove') {
+          if (!confirm(`Remove "${c.name}"? People can't pick it any more. You can restore it from Removed.`)) return;
+          await json('DELETE', `/admin/categories/${encodeURIComponent(id)}`); await loadCats();
+        } else if (act === 'restore') {
+          await json('PUT', `/admin/categories/${encodeURIComponent(id)}`, { hidden: false }); await loadCats();
+        }
+      } catch (e) { alert(e.message); }
+    }
+    $('cf-group').oninput = () => { if (/^extreme$/i.test($('cf-group').value.trim())) $('cf-explicit').checked = true; };
+    $('cf-cancel').onclick = catFormReset;
+    $('cat-form').onsubmit = async e => {
+      e.preventDefault();
+      const body = { icon: $('cf-icon').value, name: $('cf-name').value, description: $('cf-desc').value, group: $('cf-group').value, explicit: $('cf-explicit').checked };
+      try {
+        if (catEditing) await json('PUT', `/admin/categories/${encodeURIComponent(catEditing)}`, body);
+        else await json('POST', '/admin/categories', body);
+        catFormReset(); await loadCats();
+      } catch (err) { $('cf-msg').textContent = err.message; }
+    };
 
     // ---- ID checks ----
     async function loadIds() {
@@ -419,7 +498,7 @@
     $('logout').onclick = () => lock();
     // /admin.html#reports (etc.) opens that tab, e.g. from the app's account menu.
     const startTab = location.hash.slice(1);
-    if (['ids', 'reports', 'photos', 'users'].includes(startTab)) {
+    if (['ids', 'reports', 'photos', 'users', 'cats'].includes(startTab)) {
       tab = startTab;
       document.querySelectorAll('.tabbar button').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
       document.querySelectorAll('.tab').forEach(x => x.classList.toggle('hidden', x.id !== 'tab-' + tab));

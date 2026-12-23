@@ -28,9 +28,29 @@ const SUSPEND_AFTER_UNDERAGE_REPORTS = 2;
 
 // ---- Categories ----------------------------------------------------------------
 const EXPLICIT_ON = process.env.EXPLICIT_CATEGORIES !== 'off';
-const GROUP_ORDER = [...new Set(ALL_CATEGORIES.map(c => c.group))];
-const CATEGORIES = ALL_CATEGORIES.filter(c => EXPLICIT_ON || !c.explicit)
-  .sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group)); // stable: keeps file order inside a group
+// Categories live in the database (editable on the Moderation page). Seed any from categories.js that aren't there yet.
+ALL_CATEGORIES.forEach((c, i) => q.categorySeed.run(c.id, c.icon, c.name, c.description || '', c.group || 'Other', c.explicit ? 1 : 0, (i + 1) * 10));
+let CATEGORIES = [];
+function loadCategories() {
+  const rows = q.categoriesAll.all().filter(r => !r.hidden);
+  const groupOrder = [...new Set(rows.map(r => r.grp))]; // a group sits where its first category is
+  CATEGORIES = rows
+    .map(r => ({ id: r.id, icon: r.icon, name: r.name, description: r.description, group: r.grp, explicit: !!r.explicit }))
+    .filter(c => EXPLICIT_ON || !c.explicit)
+    .sort((a, b) => groupOrder.indexOf(a.group) - groupOrder.indexOf(b.group)); // stable: keeps order inside a group
+}
+loadCategories();
+
+// Themes that can never be a category: illegal in places, banned by card networks and adult processors, and against the Terms.
+const BANNED_THEMES = new RegExp('\\b(' + [
+  'minors?', 'child(ren)?', 'kids?', 'underage', 'under ?age', 'teens?', 'teenagers?', 'barely', 'jail ?bait', 'school ?girls?', 'school ?boys?',
+  'loli', 'lolita', 'shota', 'preteen', 'pre-teen', 'babysitter', 'age[ -]?play', 'ageplay', 'ddlg', 'mdlg', 'abdl', 'cgl', 'diapers?', 'young[ -]?looking', 'petite teen', 'adult babies', '1[0-7]', '18 ?(yo|y/o|years? old)', 'virgin teens?',
+  'incest', 'step[ -]?(mom|mum|dad|sis|sister|bro|brother|son|daughter|family|mother|father|parent)s?', 'family', 'daddy[ -]?daughter',
+  'rape', 'raped', 'non[ -]?con', 'non[ -]?consent(ual)?', 'forced', 'abduct(ion|ed)?', 'kidnap(ped|ping)?', 'coerced?', 'blackmail',
+  'bestiality', 'zoo(philia)?', 'animals?', 'dogs?', 'horses?', 'beasts?',
+  'drunk', 'drugged', 'drugs?', 'roofie', 'asleep', 'sleeping', 'unconscious', 'passed out', 'hypno(sis|tized)?',
+  'scat', 'poop', 'feces', 'faeces', 'shit', 'vomit', 'puke', 'blood', 'bloody', 'gore', 'snuff', 'necro(philia)?', 'corpse', 'dead', 'killing', 'murder',
+].join('|') + ')\\b', 'i');
 const categoryById = id => CATEGORIES.find(c => c.id === id);
 
 // ---- AI face age check (AGE_CHECK=off to disable) ----------------------------
@@ -774,6 +794,66 @@ app.post('/admin/users/:id/premium', requireAdmin, (req, res) => {
   res.json({ ok: true, premiumUntil: q.userById.get(id).premium_until });
 });
 
+// ---- Categories (Moderation page) ----------------------------------------------------------
+function categoryInput(body) {
+  const icon = String(body.icon ?? '').trim().slice(0, 16);
+  const name = clean(body.name, 30);
+  const description = clean(body.description, 140);
+  const group = clean(body.group, 24) || 'Other';
+  let explicit = body.explicit !== false;
+  if (/^extreme$/i.test(group)) explicit = true; // Extreme is always 18+ Explicit
+  if (!icon) return { error: 'Pick an emoji for the icon.' };
+  if (!name) return { error: 'Give it a name.' };
+  if (BANNED_THEMES.test(`${name} ${description} ${group}`))
+    return { error: "That theme isn't allowed. It's on the off-limits list in the Terms (minors, incest, non-consent, animals, intoxication, scat, blood and similar)." };
+  return { icon, name, description, group, explicit };
+}
+app.get('/admin/categories', requireAdmin, (req, res) => {
+  const rows = q.categoriesAll.all();
+  res.json({
+    categories: rows.map(r => ({ id: r.id, icon: r.icon, name: r.name, description: r.description, group: r.grp, explicit: !!r.explicit, hidden: !!r.hidden, custom: !!r.custom })),
+    groups: [...new Set(rows.filter(r => !r.hidden).map(r => r.grp))],
+  });
+});
+app.post('/admin/categories', requireAdmin, (req, res) => {
+  const c = categoryInput(req.body);
+  if (c.error) return res.status(400).json({ error: c.error });
+  if (q.categoriesAll.all().some(r => !r.hidden && r.name.toLowerCase() === c.name.toLowerCase()))
+    return res.status(400).json({ error: `There's already a category called ${c.name}.` });
+  const base = c.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'category';
+  let id = base, n = 2;
+  while (q.categoryById.get(id) || ['private', 'messages', 'live'].includes(id)) id = `${base}-${n++}`;
+  q.categoryInsert.run(id, c.icon, c.name, c.description, c.group, c.explicit ? 1 : 0, q.categoryMaxPos.get().n + 10);
+  loadCategories();
+  console.log(`[moderation] category ${id} added (${c.group})`);
+  res.json({ ok: true, id });
+});
+app.put('/admin/categories/:id', requireAdmin, (req, res) => {
+  const row = q.categoryById.get(req.params.id);
+  if (!row) return res.sendStatus(404);
+  if (typeof req.body.hidden === 'boolean' && Object.keys(req.body).length === 1) { // restore / remove only
+    if (req.body.hidden && CATEGORIES.length <= 1) return res.status(400).json({ error: 'Keep at least one category.' });
+    q.categorySetHidden.run(req.body.hidden ? 1 : 0, row.id);
+  } else {
+    const c = categoryInput(req.body);
+    if (c.error) return res.status(400).json({ error: c.error });
+    q.categoryUpdate.run(c.icon, c.name, c.description, c.group, c.explicit ? 1 : 0, row.id);
+  }
+  loadCategories();
+  console.log(`[moderation] category ${row.id} updated`);
+  res.json({ ok: true });
+});
+app.delete('/admin/categories/:id', requireAdmin, (req, res) => {
+  const row = q.categoryById.get(req.params.id);
+  if (!row) return res.sendStatus(404);
+  if (!row.hidden && CATEGORIES.length <= 1) return res.status(400).json({ error: 'Keep at least one category.' });
+  q.categorySetHidden.run(1, row.id);
+  loadCategories();
+  // Anyone streaming in it can finish; new video dates and streams can't pick it.
+  console.log(`[moderation] category ${row.id} removed`);
+  res.json({ ok: true });
+});
+
 // Profile photo review
 app.get('/admin/photos', requireAdmin, (req, res) => {
   res.json(q.pendingPhotos.all().map(u => ({
@@ -1254,7 +1334,6 @@ io.on('connection', socket => {
 // (WebRTC, one connection per viewer), so it costs nothing to run but each stream is capped. For big audiences,
 // swap this for a streaming service (an SFU such as LiveKit or Cloudflare Calls).
 const LIVE_MAX_VIEWERS = Math.max(1, Math.min(50, parseInt(process.env.LIVE_MAX_VIEWERS, 10) || 10));
-const LIVE_CATEGORY_IDS = new Set(CATEGORIES.map(c => c.id));
 const streams = new Map(); // streamerId -> { id, title, category, startedAt, socket, viewers: Map(socketId -> { socket, userId }), banned: Set }
 const liveNs = io.of('/live');
 const room = id => `live:${id}`;
@@ -1324,7 +1403,7 @@ liveNs.on('connection', socket => {
     const reply = ack(cb);
     const title = clean(data?.title, 60) || 'Live now';
     const category = String(data?.category || '');
-    if (!LIVE_CATEGORY_IDS.has(category)) return reply({ ok: false, error: 'Pick a category.' });
+    if (!categoryById(category)) return reply({ ok: false, error: 'Pick a category.' });
     if (categoryById(category).explicit && !data?.consent) return reply({ ok: false, error: 'Please confirm the 18+ rules first.' });
     if (streams.has(userId)) endStream(userId, 'restarted'); // e.g. a second tab
     leaveStream(socket);

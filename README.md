@@ -28,6 +28,14 @@ Requires Node 22+ (uses the built-in `node:sqlite`). Data is stored in `spark.db
 - **⋯** in a conversation: view profile, report (moderators can read the conversation), or unmatch (blocks for good).
 - Limits: messages only between matches, up to 200 an hour per person.
 
+## Editing categories
+Moderation page → **Categories** (also in the app's account menu under Admin): add, edit, remove and restore the
+categories for video dates and live streams, grouped under sections such as Chat, Bodies, Kinks & fetishes and
+**Extreme**. Changes show in the app straight away. Extreme categories are always 18+ Explicit. Names or
+descriptions with themes from the Terms' off-limits list (minors and age play, incest or step-family, non-consent,
+animals, intoxicated or sleeping people, scat, blood and similar) are refused. `categories.js` only seeds the list
+the first time the app starts; after that the list lives in the database.
+
 ## Live streaming
 - **Live** tab: everyone streaming right now, with title, category and viewer count (a red badge shows how many).
 - **Go live**: title + category (18+ Explicit categories need the streamer to confirm everyone on camera is 18+ and

@@ -4,6 +4,7 @@
 // explicit: true  -> nudity and sexual content are allowed. People must confirm they want this before
 //                    joining. Set EXPLICIT_CATEGORIES=off to hide every explicit category.
 // group: the heading it's listed under in the picker.
+// This file only seeds the list the first time: after that, edit categories on the Moderation page (Categories tab).
 // explicit: false -> clothes stay on. "Nudity in a no-nudity category" is a report reason there.
 // Never add categories for minors or age-play, incest or step-family roleplay, non-consent, bestiality,
 // intoxicated or sleeping partners, blood, scat or extreme violence. They're illegal in places and banned by
@@ -278,7 +279,7 @@ module.exports = [
     group: 'Kinks & fetishes',
     icon: '🎭',
     name: 'Roleplay',
-    description: 'Fantasy scenes between adult characters. No age, family or non-consent scenes.',
+    description: 'Fantasy scenes between adult characters. The off-limits list in the Terms applies.',
     explicit: true,
   },
   {
@@ -327,6 +328,54 @@ module.exports = [
     icon: '🤝',
     name: 'Mutual masturbation',
     description: 'Get off together, side by side on cam.',
+    explicit: true,
+  },
+  {
+    id: 'fisting',
+    group: 'Extreme',
+    icon: '✊',
+    name: 'Fisting',
+    description: 'Fisting and extreme stretching. Go slow and agree on limits first.',
+    explicit: true,
+  },
+  {
+    id: 'deepthroat',
+    group: 'Extreme',
+    icon: '👅',
+    name: 'Deepthroat & gagging',
+    description: 'Deepthroat, gagging and sloppy play.',
+    explicit: true,
+  },
+  {
+    id: 'heavybondage',
+    group: 'Extreme',
+    icon: '⛓️‍💥',
+    name: 'Heavy bondage',
+    description: 'Full restraint, hoods, gags and strict bondage. Agree on limits first.',
+    explicit: true,
+  },
+  {
+    id: 'painplay',
+    group: 'Extreme',
+    icon: '🕯️',
+    name: 'Pain play',
+    description: 'Clamps, wax, CBT and intense sensation. Use a safe word.',
+    explicit: true,
+  },
+  {
+    id: 'dp',
+    group: 'Extreme',
+    icon: '✌️',
+    name: 'Double penetration',
+    description: 'Double penetration with partners or toys.',
+    explicit: true,
+  },
+  {
+    id: 'bigtoys',
+    group: 'Extreme',
+    icon: '🍆',
+    name: 'Extreme toys',
+    description: 'Huge toys, machines and stretching shows.',
     explicit: true,
   },
 ];

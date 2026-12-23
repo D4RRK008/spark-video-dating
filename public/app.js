@@ -1876,7 +1876,7 @@ $('live-cam').onclick = () => {
 
 // Go live: title + category (+ 18+ confirmation), then camera.
 $('golive-btn').onclick = async () => {
-  if (!liveCats) { try { liveCats = await api('GET', '/api/categories'); } catch { return toast('Could not load categories.'); } }
+  try { liveCats = await api('GET', '/api/categories'); } catch { if (!liveCats) return toast('Could not load categories.'); } // fresh each time: categories can be edited
   const sel = $('golive-cat');
   sel.innerHTML = '';
   let group = null, og = null;

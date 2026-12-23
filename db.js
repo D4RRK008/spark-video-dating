@@ -181,6 +181,23 @@ db.exec(`
 const messageColumns = new Set(db.prepare('PRAGMA table_info(messages)').all().map(c => c.name));
 if (!messageColumns.has('gift')) db.exec('ALTER TABLE messages ADD COLUMN gift TEXT');
 
+// Video and live categories, editable from the Moderation page. Seeded from categories.js; removed ones stay
+// as hidden = 1 so they don't come back on the next start.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS categories (
+    id          TEXT PRIMARY KEY,
+    icon        TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    grp         TEXT NOT NULL DEFAULT 'Other',
+    explicit    INTEGER NOT NULL DEFAULT 1,
+    position    INTEGER NOT NULL DEFAULT 0,
+    hidden      INTEGER NOT NULL DEFAULT 0,
+    custom      INTEGER NOT NULL DEFAULT 0,
+    updated_at  TEXT NOT NULL DEFAULT (datetime('now'))
+  );
+`);
+
 // Runs fn inside a transaction: all of it happens, or none of it does.
 function transaction(fn) {
   db.exec('BEGIN IMMEDIATE');
@@ -232,6 +249,15 @@ db.prepare('DELETE FROM sessions WHERE expires_at < ?').run(Date.now());
 
 // ---- Queries ----------------------------------------------------------------
 const q = {
+  // categories
+  categoriesAll:     db.prepare('SELECT * FROM categories ORDER BY position, rowid'),
+  categoryById:      db.prepare('SELECT * FROM categories WHERE id = ?'),
+  categorySeed:      db.prepare('INSERT OR IGNORE INTO categories (id, icon, name, description, grp, explicit, position) VALUES (?, ?, ?, ?, ?, ?, ?)'),
+  categoryInsert:    db.prepare('INSERT INTO categories (id, icon, name, description, grp, explicit, position, custom) VALUES (?, ?, ?, ?, ?, ?, ?, 1)'),
+  categoryUpdate:    db.prepare(`UPDATE categories SET icon = ?, name = ?, description = ?, grp = ?, explicit = ?, updated_at = datetime('now') WHERE id = ?`),
+  categorySetHidden: db.prepare(`UPDATE categories SET hidden = ?, updated_at = datetime('now') WHERE id = ?`),
+  categoryMaxPos:    db.prepare('SELECT COALESCE(MAX(position), 0) AS n FROM categories'),
+
   // ID checks
   setIdCheck:   db.prepare(`UPDATE users SET id_check = ? WHERE id = ?`),
   setIdVerified: db.prepare(`UPDATE users SET id_check = 'verified', id_verified_at = datetime('now'), dob = ?, age_check = 'passed' WHERE id = ?`),

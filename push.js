@@ -1,5 +1,5 @@
 // Phone and browser notifications (Web Push). Works on Android, desktop browsers, and iPhone when
-// CamHookup is added to the Home Screen (iOS 16.4+).
+// VYBE.TV is added to the Home Screen (iOS 16.4+).
 //
 // Keys: set VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY to fixed values, or leave them unset and a key pair is
 // created once and saved next to the database (<data dir>/.vapid.json). Changing the keys signs everyone
@@ -24,7 +24,7 @@ function init(dataDir) {
     }
   }
   // Push services want a contact URL or email for the sender. Render sets RENDER_EXTERNAL_URL automatically.
-  const subject = process.env.VAPID_SUBJECT || process.env.RENDER_EXTERNAL_URL || 'mailto:noreply@camhookup.invalid';
+  const subject = process.env.VAPID_SUBJECT || process.env.RENDER_EXTERNAL_URL || 'mailto:noreply@vybe-tv.invalid';
   webpush.setVapidDetails(subject, keys.publicKey, keys.privateKey);
   publicKey = keys.publicKey;
 }

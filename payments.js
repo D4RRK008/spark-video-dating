@@ -79,7 +79,7 @@ async function startPurchase(user, packageId, baseUrl, isOwner = false) {
       'line_items[0][quantity]': 1,
       'line_items[0][price_data][currency]': config.currency.toLowerCase(),
       'line_items[0][price_data][unit_amount]': pkg.priceCents,
-      'line_items[0][price_data][product_data][name]': `${pkg.tokens.toLocaleString('en-US')} CamHookup tokens`,
+      'line_items[0][price_data][product_data][name]': `${pkg.tokens.toLocaleString('en-US')} VYBE.TV tokens`,
       client_reference_id: String(orderId),
       'metadata[order_id]': String(orderId),
       'metadata[user_id]': String(user.id),
